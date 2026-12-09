@@ -222,6 +222,16 @@ export default async function handler(req, res) {
       return send(res, 200, { coordinate }, 3600);
     }
 
+    if (action === "regione") {
+      // Codice regione di una stazione (serve a scaricare l'elenco regionale).
+      if (!isCodice(q.codice)) return send(res, 400, { error: "Codice stazione non valido." });
+      const r = await vt(`regione/${q.codice}`);
+      const regione = parseInt(r.body.trim(), 10);
+      if (!Number.isInteger(regione) || regione < 0 || regione > 30)
+        return send(res, 502, { error: "Regione della stazione non disponibile." });
+      return send(res, 200, { regione }, 86400);
+    }
+
     if (action === "stazioni") {
       // Elenco leggero stazioni con coordinate di una regione (0 = principali).
       // Il browser lo usa per trovare la stazione più vicina alla posizione GPS,
