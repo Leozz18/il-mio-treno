@@ -38,9 +38,13 @@ async function vt(path) {
 function send(res, status, obj, sMaxAge = 20) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  // Cache CDN solo sulle risposte buone: un errore transitorio di
+  // Viaggiatreno non deve restare in cache.
   res.setHeader(
     "Cache-Control",
-    `public, s-maxage=${sMaxAge}, stale-while-revalidate=${sMaxAge * 2}`
+    status === 200
+      ? `public, s-maxage=${sMaxAge}, stale-while-revalidate=${sMaxAge * 2}`
+      : "no-store"
   );
   res.end(JSON.stringify(obj));
 }
