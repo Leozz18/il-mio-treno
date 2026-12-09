@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>Il mio treno</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Il mio treno</h1>
+  <p class="sub">Binario, ritardo e fermate in tempo reale</p>
+</header>
+
+<main>
+  <section class="card" id="ricerca">
+    <form id="form-treno">
+      <label for="numero">Numero treno</label>
+      <div class="row">
+        <input id="numero" inputmode="numeric" autocomplete="off" placeholder="Es. 3665" maxlength="6">
+        <button type="submit" class="primary">Cerca</button>
+      </div>
+    </form>
+    <div id="abituali"></div>
+    <p id="errore" class="errore" hidden></p>
+  </section>
+
+  <section class="card" id="dettaglio" hidden>
+    <div class="treno-head">
+      <div>
+        <div id="treno-nome" class="treno-nome"></div>
+        <div id="treno-tratta" class="muted"></div>
+      </div>
+      <div id="ritardo" class="badge"></div>
+    </div>
+
+    <div id="avviso-binario" class="avviso" hidden></div>
+
+    <label for="salita">Salgo a</label>
+    <select id="salita"></select>
+
+    <div class="binario-box">
+      <div class="binario-label">Binario</div>
+      <div id="binario" class="binario">–</div>
+      <div id="binario-nota" class="muted"></div>
+    </div>
+
+    <div class="progress-wrap" aria-hidden="true"><div id="progress" class="progress"></div></div>
+    <p id="stato" class="muted"></p>
+
+    <label for="discesa">Scendo a</label>
+    <select id="discesa"></select>
+    <div class="row">
+      <button id="btn-viaggio" class="primary grow">Modalità viaggio</button>
+      <button id="btn-abituale">★ Abituale</button>
+    </div>
+    <p id="mancanti" class="mancanti"></p>
+
+    <h2>Fermate</h2>
+    <ol id="fermate" class="fermate"></ol>
+
+    <p class="muted small">
+      Aggiornato <span id="aggiornato">–</span> · si aggiorna da solo ogni 30 secondi ·
+      <button id="btn-refresh" class="linklike">aggiorna ora</button><br>
+      Dati Viaggiatreno (Trenitalia/RFI). Il binario può cambiare fino alla partenza.
+    </p>
+  </section>
+
+  <section class="card" id="tabellone">
+    <h2>Partenze da una stazione</h2>
+    <form id="form-stazione">
+      <label for="stazione">Stazione</label>
+      <div class="row">
+        <input id="stazione" autocomplete="off" placeholder="Es. Padova" list="stazioni-list">
+        <datalist id="stazioni-list"></datalist>
+        <button type="submit" class="primary">Tabellone</button>
+      </div>
+    </form>
+    <div id="partenze"></div>
+  </section>
+</main>
+
+<div id="overlay-scendi" hidden>
+  <div class="overlay-inner">
+    <p class="overlay-small">Prossima fermata</p>
+    <p id="overlay-stazione" class="overlay-big"></p>
+    <p>Preparati a scendere!</p>
+    <button id="overlay-ok" class="primary big">Ho capito</button>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
