@@ -124,3 +124,169 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
   font-weight: 600; text-align: center; max-width: 528px; margin: 0 auto;
 }
 #toast[hidden] { display: none; }
+
+/* ---------- Animazioni ---------- */
+@keyframes entra {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes entra-riga {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pop {
+  0% { opacity: 0; transform: scale(0.82); }
+  60% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes pulse-binario {
+  0%, 100% { transform: scale(1); color: var(--text); }
+  25% { transform: scale(1.14); color: var(--warn); }
+  50% { transform: scale(1); color: var(--warn); }
+  75% { transform: scale(1.1); color: var(--warn); }
+}
+@keyframes pulse-avviso {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 22%, transparent); }
+}
+@keyframes pulse-punto {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 35%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+@keyframes gira { to { transform: rotate(360deg); } }
+@keyframes scorri-luce {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@keyframes toast-su {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes overlay-entra {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes overlay-testo {
+  0% { opacity: 0; transform: translateY(16px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes scuoti {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* Entrata pagina e schede */
+header { animation: entra 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+main .card { animation: entra 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+main .card:nth-child(2) { animation-delay: 0.08s; }
+main .card:nth-child(3) { animation-delay: 0.16s; }
+
+/* Tocchi e focus */
+button {
+  transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+button:active { transform: scale(0.96); }
+button.linklike:active { transform: none; }
+input, select { transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+input:focus, select:focus {
+  outline: none;
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent);
+}
+button.loading { opacity: 0.75; pointer-events: none; }
+button.loading::after {
+  content: "";
+  display: inline-block;
+  width: 14px; height: 14px;
+  margin-left: 9px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: gira 0.7s linear infinite;
+}
+#btn-viaggio.attivo { box-shadow: inset 0 0 0 2px var(--bg); }
+
+/* Treni abituali in sequenza */
+.chip {
+  animation: entra-riga 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+  transition: transform 0.15s ease, border-color 0.2s ease;
+}
+.chip:active { transform: scale(0.97); }
+
+/* Dettaglio treno */
+.badge { transition: color 0.35s ease, border-color 0.35s ease; }
+.badge.pop { animation: pop 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+.binario { display: inline-block; will-change: transform; }
+.binario.pop { animation: pop 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+.binario.cambiato { animation: pulse-binario 0.9s ease-in-out 3; }
+.avviso:not([hidden]) {
+  animation: entra-riga 0.35s ease both, pulse-avviso 1.1s ease-in-out 3;
+}
+.errore:not([hidden]) { animation: entra-riga 0.3s ease both, scuoti 0.3s ease 0.05s; }
+.mancanti.pop { animation: entra-riga 0.35s ease both; }
+
+/* Barra di progressione fluida con luce che scorre */
+.progress-wrap { position: relative; }
+.progress {
+  position: relative;
+  overflow: hidden;
+  transition: width 1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.progress::after {
+  content: "";
+  position: absolute; inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg) 45%, transparent), transparent);
+  animation: scorri-luce 2.4s ease-in-out infinite;
+}
+
+/* Fermate: pallini di stato e entrata in sequenza solo alla prima apertura */
+.fermate li { transition: color 0.4s ease, background-color 0.4s ease; }
+.fermate li > span:first-child { flex: 1; }
+.fermate li::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: transparent;
+  transition: background-color 0.4s ease, border-color 0.4s ease;
+}
+.fermate li.passata::before { background: var(--muted); }
+.fermate li.prossima::before {
+  background: var(--text);
+  border-color: var(--text);
+  animation: pulse-punto 1.8s ease-in-out infinite;
+}
+.fermate.entra li {
+  animation: entra-riga 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+/* Tabellone partenze in sequenza */
+.partenza {
+  animation: entra-riga 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.partenza:active { transform: scale(0.99); background: var(--bg); }
+
+/* Toast e overlay di discesa */
+#toast:not([hidden]) { animation: toast-su 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+#overlay-scendi:not([hidden]) { animation: overlay-entra 0.35s ease both; }
+#overlay-scendi:not([hidden]) .overlay-inner { animation: overlay-testo 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+#overlay-scendi:not([hidden]) .overlay-big { animation: pop 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both; }
+
+/* Chi preferisce meno movimento: niente animazioni */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  html { scroll-behavior: auto !important; }
+}
