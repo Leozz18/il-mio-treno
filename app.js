@@ -214,8 +214,18 @@ async function usaPosizionePerSalita() {
 const elencoRegioniCache = new Map();
 async function elencoRegione(regione) {
   if (!elencoRegioniCache.has(regione)) {
-    const { stazioni } = await api({ action: "stazioni", regione });
-    elencoRegioniCache.set(regione, stazioni || []);
+    let ultimoErrore;
+    for (let tentativo = 0; tentativo < 3; tentativo++) {
+      try {
+        const { stazioni } = await api({ action: "stazioni", regione });
+        elencoRegioniCache.set(regione, stazioni || []);
+        break;
+      } catch (e) {
+        ultimoErrore = e;
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+    if (!elencoRegioniCache.has(regione)) throw ultimoErrore;
   }
   return elencoRegioniCache.get(regione);
 }
