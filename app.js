@@ -234,19 +234,19 @@ async function stazionePiuVicina() {
   const ordinate = principali
     .map((s) => ({ ...s, d: distanzaMetri(posizione, s) }))
     .sort((a, b) => a.d - b.d);
-  // Regioni delle 3 stazioni principali più vicine (copre i confini regionali).
-  // Nell'elenco principali il campo regione vale sempre 0: va chiesto a parte.
-  const regioni = [
-    ...new Set(
-      (
-        await Promise.all(
-          ordinate
-            .slice(0, 3)
-            .map((s) => api({ action: "regione", codice: s.c }).then((r) => r.regione).catch(() => null))
-        )
-      ).filter((r) => Number.isInteger(r) && r > 0)
-    ),
-  ];
+  // Regioni delle stazioni principali più vicine (copre i confini regionali).
+  // Nell'elenco principali il campo regione vale sempre 0: va chiesto a parte,
+  // e alcuni punti dell'elenco non hanno una regione valida, quindi si prova
+  // con le 8 più vicine finché non se ne trovano almeno due.
+  const regioni = [];
+  for (const s of ordinate.slice(0, 8)) {
+    if (regioni.length >= 2) break;
+    try {
+      const { regione } = await api({ action: "regione", codice: s.c });
+      if (Number.isInteger(regione) && regione > 0 && !regioni.includes(regione))
+        regioni.push(regione);
+    } catch {}
+  }
   const elenchi = await Promise.all(regioni.map((r) => elencoRegione(r).catch(() => [])));
   const tutte = new Map();
   [...principali, ...elenchi.flat()].forEach((s) => tutte.set(s.c, s));
