@@ -1,4 +1,5 @@
 :root {
+  --footer-h: calc(42px + env(safe-area-inset-bottom, 0px));
   --bg: #f4f4f5;
   --card: #ffffff;
   --text: #111111;
@@ -33,7 +34,7 @@ body {
 header { padding: 28px 20px 4px; max-width: 560px; margin: 0 auto; }
 h1 { margin: 0; font-size: 30px; letter-spacing: -0.02em; }
 .sub { margin: 4px 0 0; color: var(--muted); }
-main { max-width: 560px; margin: 0 auto; padding: 16px 16px 48px; display: grid; gap: 16px; }
+main { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(48px + var(--footer-h)); display: grid; gap: 16px; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -119,11 +120,33 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
 .overlay-big { font-size: 44px; font-weight: 800; margin: 8px 16px; letter-spacing: -0.02em; }
 #overlay-scendi button.primary { background: var(--bg); color: var(--text); border-color: var(--bg); margin-top: 24px; }
 #toast {
-  position: fixed; left: 16px; right: 16px; bottom: 20px; z-index: 40;
+  position: fixed; left: 16px; right: 16px; bottom: calc(16px + var(--footer-h)); z-index: 40;
   background: var(--text); color: var(--bg); padding: 14px 18px; border-radius: 14px;
   font-weight: 600; text-align: center; max-width: 528px; margin: 0 auto;
 }
 #toast[hidden] { display: none; }
+
+/* Footer fisso, visibile in ogni schermata (sotto toast e overlay di discesa) */
+#footer {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  height: var(--footer-h);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+#footer a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#footer a:active { opacity: 0.6; }
 
 /* ---------- Animazioni ---------- */
 @keyframes entra {
@@ -181,6 +204,7 @@ header { animation: entra 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
 main .card { animation: entra 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
 main .card:nth-child(2) { animation-delay: 0.08s; }
 main .card:nth-child(3) { animation-delay: 0.16s; }
+#footer { animation: entra 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
 
 /* Tocchi e focus */
 button {
