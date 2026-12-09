@@ -42,6 +42,8 @@
 
     <label for="salita">Salgo a</label>
     <select id="salita"></select>
+    <button id="btn-posizione" type="button" class="btn-posizione">📍 Usa la mia posizione</button>
+    <p id="posizione-info" class="muted small" hidden></p>
 
     <div class="binario-box">
       <div class="binario-label">Binario</div>
@@ -59,6 +61,7 @@
       <button id="btn-abituale">★ Abituale</button>
     </div>
     <p id="mancanti" class="mancanti"></p>
+    <p id="gps-info" class="gps-info" hidden></p>
 
     <h2>Fermate</h2>
     <ol id="fermate" class="fermate"></ol>
@@ -72,6 +75,8 @@
 
   <section class="card" id="tabellone">
     <h2>Partenze da una stazione</h2>
+    <button id="btn-vicina" type="button" class="btn-posizione">📍 Partenze dalla stazione più vicina a me</button>
+    <p id="vicina-info" class="muted small" hidden></p>
     <form id="form-stazione">
       <label for="stazione">Stazione</label>
       <div class="row">
@@ -81,6 +86,7 @@
       </div>
     </form>
     <div id="partenze"></div>
+    <p class="muted small">La posizione resta sul tuo telefono: serve solo a capire in che stazione sei e quanto manca alla tua fermata.</p>
   </section>
 </main>
 

@@ -5,6 +5,12 @@
 //   andamentoTreno/{codOrigine}/{numero}/{timestamp}
 //   autocompletaStazione/{nome}
 //   partenze/{codStazione}/{data}
+//   regione/{codStazione} -> codice regione (intero)
+//   dettaglioStazione/{codStazione}/{codRegione} -> lat/lon stazione
+//   elencoStazioni/{codRegione} -> stazioni della regione con lat/lon
+//     (regione 0 = stazioni principali italiane)
+// Le coordinate servono al browser per capire, con la posizione GPS del
+// telefono (che resta sul dispositivo), qual è la stazione più vicina.
 // Nota: Viaggiatreno risponde su http con uno User-Agent da browser;
 // senza UA (o su https da alcuni IP) Akamai può rispondere "Access Denied".
 
@@ -29,11 +35,86 @@ async function vt(path) {
   return entry;
 }
 
-function send(res, status, obj) {
+function send(res, status, obj, sMaxAge = 20) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "public, s-maxage=20, stale-while-revalidate=40");
+  res.setHeader(
+    "Cache-Control",
+    `public, s-maxage=${sMaxAge}, stale-while-revalidate=${sMaxAge * 2}`
+  );
   res.end(JSON.stringify(obj));
+}
+
+// Coordinate stazioni: cambiano praticamente mai, cache lunga in memoria.
+const coordCache = new Map(); // codice -> {at, lat, lon, nome}
+const COORD_TTL = 24 * 3600_000;
+const elencoCache = new Map(); // regione -> {at, stazioni}
+
+function coordValide(lat, lon) {
+  return (
+    Number.isFinite(lat) && Number.isFinite(lon) &&
+    lat > 35 && lat < 48 && lon > 6 && lon < 19
+  );
+}
+
+async function coordinateStazione(codice) {
+  const hit = coordCache.get(codice);
+  if (hit && Date.now() - hit.at < COORD_TTL) return hit;
+  const rReg = await vt(`regione/${codice}`);
+  const reg = parseInt(rReg.body.trim(), 10);
+  if (!Number.isInteger(reg) || reg < 0 || reg > 30) return null;
+  const r = await vt(`dettaglioStazione/${codice}/${reg}`);
+  let data;
+  try {
+    data = JSON.parse(r.body);
+  } catch {
+    return null;
+  }
+  const lat = Number(data?.lat);
+  const lon = Number(data?.lon);
+  if (!coordValide(lat, lon)) return null;
+  const entry = {
+    at: Date.now(),
+    lat,
+    lon,
+    nome: data?.localita?.nomeLungo || data?.nomeLungo || "",
+  };
+  coordCache.set(codice, entry);
+  return entry;
+}
+
+async function elencoStazioni(regione) {
+  const hit = elencoCache.get(regione);
+  if (hit && Date.now() - hit.at < COORD_TTL) return hit.stazioni;
+  const r = await vt(`elencoStazioni/${regione}`);
+  let data;
+  try {
+    data = JSON.parse(r.body);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(data)) return null;
+  const viste = new Set();
+  const stazioni = [];
+  for (const s of data) {
+    const codice = s?.codiceStazione || s?.codStazione;
+    const lat = Number(s?.lat);
+    const lon = Number(s?.lon);
+    if (!/^S\d{4,6}$/.test(codice || "") || viste.has(codice)) continue;
+    if (!coordValide(lat, lon)) continue;
+    viste.add(codice);
+    stazioni.push({
+      c: codice,
+      n: s?.localita?.nomeLungo || codice,
+      lat,
+      lon,
+      reg: Number.isInteger(s?.codReg) ? s.codReg : regione,
+    });
+    // Già che ci siamo, alimenta la cache coordinate singole.
+    coordCache.set(codice, { at: Date.now(), lat, lon, nome: s?.localita?.nomeLungo || "" });
+  }
+  if (stazioni.length) elencoCache.set(regione, { at: Date.now(), stazioni });
+  return stazioni;
 }
 
 const isNumero = (s) => /^\d{1,6}$/.test(s || "");
@@ -121,6 +202,36 @@ export default async function handler(req, res) {
       }
       if (!Array.isArray(data)) return send(res, 502, { error: "Tabellone partenze non disponibile ora." });
       return send(res, 200, { partenze: data });
+    }
+
+    if (action === "coordinate") {
+      // Coordinate di una o più stazioni (fermate del treno): codici=S02589,S02581
+      const codici = [...new Set((q.codici || "").split(",").map((s) => s.trim()))]
+        .filter(isCodice)
+        .slice(0, 40);
+      if (!codici.length) return send(res, 400, { error: "Codici stazione non validi." });
+      const coordinate = {};
+      await Promise.all(
+        codici.map(async (codice) => {
+          try {
+            const c = await coordinateStazione(codice);
+            if (c) coordinate[codice] = { lat: c.lat, lon: c.lon, nome: c.nome };
+          } catch {}
+        })
+      );
+      return send(res, 200, { coordinate }, 3600);
+    }
+
+    if (action === "stazioni") {
+      // Elenco leggero stazioni con coordinate di una regione (0 = principali).
+      // Il browser lo usa per trovare la stazione più vicina alla posizione GPS,
+      // senza inviare la posizione a nessun server.
+      const regione = parseInt(q.regione, 10);
+      if (!Number.isInteger(regione) || regione < 0 || regione > 30)
+        return send(res, 400, { error: "Regione non valida." });
+      const stazioni = await elencoStazioni(regione);
+      if (!stazioni) return send(res, 502, { error: "Elenco stazioni non disponibile ora." });
+      return send(res, 200, { stazioni }, 86400);
     }
 
     return send(res, 400, { error: "Azione non riconosciuta." });

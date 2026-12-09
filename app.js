@@ -16,6 +16,12 @@ let wakeLock = null;
 let fermateDaAnimare = true; // entrata in sequenza solo alla prima apertura del treno
 let badgePrecedente = "";
 let mancantiPrecedente = "";
+// Posizione GPS (resta sul dispositivo, mai inviata a server)
+let posizione = null; // {lat, lon, precisione, at}
+let watchId = null;
+let coordinateFermate = {}; // codice stazione -> {lat, lon}
+let gpsAvvisoVicinoFatto = false;
+let gpsUltimoAggiornamento = 0;
 
 // Riavvia un'animazione CSS su un elemento
 function anima(el, classe) {
@@ -88,6 +94,214 @@ function toast(msg, ms = 6000) {
   t._h = setTimeout(() => (t.hidden = true), ms);
 }
 
+// ---------- Posizione GPS ----------
+// La posizione del telefono non lascia mai il dispositivo: le coordinate
+// delle stazioni arrivano dal proxy, i calcoli di distanza avvengono qui.
+function distanzaMetri(a, b) {
+  const R = 6371000;
+  const rad = (g) => (g * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLon = rad(b.lon - a.lon);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function fmtDistanza(m) {
+  if (m < 950) return `circa ${Math.max(50, Math.round(m / 50) * 50)} m`;
+  return `circa ${(m / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`;
+}
+function chiediPosizione() {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator))
+      return reject(new Error("Questo dispositivo non supporta la posizione GPS."));
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        posizione = {
+          lat: p.coords.latitude,
+          lon: p.coords.longitude,
+          precisione: p.coords.accuracy || null,
+          at: Date.now(),
+        };
+        resolve(posizione);
+      },
+      (e) =>
+        reject(
+          new Error(
+            e.code === 1
+              ? "Permesso posizione negato. Puoi scegliere la stazione a mano, oppure dare il permesso nelle impostazioni del browser."
+              : e.code === 3
+                ? "La posizione ci mette troppo ad arrivare. Riprova tra poco, magari all'aperto."
+                : "Posizione non disponibile ora. Puoi scegliere la stazione a mano."
+          )
+        ),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+    );
+  });
+}
+async function caricaCoordinateFermate() {
+  if (!treno) return;
+  const mancanti = treno.fermate
+    .map((f) => f.id)
+    .filter((id) => id && !coordinateFermate[id]);
+  if (!mancanti.length) return;
+  try {
+    const { coordinate } = await api({ action: "coordinate", codici: mancanti.join(",") });
+    Object.assign(coordinateFermate, coordinate || {});
+  } catch {}
+}
+function fermataPiuVicina() {
+  if (!posizione || !treno) return null;
+  let migliore = null;
+  treno.fermate.forEach((f, i) => {
+    const c = coordinateFermate[f.id];
+    if (!c) return;
+    const d = distanzaMetri(posizione, c);
+    if (!migliore || d < migliore.distanza) migliore = { fermata: f, indice: i, distanza: d };
+  });
+  return migliore;
+}
+function infoPosizione(el, msg) {
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
+// Pulsante nel dettaglio treno: capisce in che stazione sei e la propone come salita.
+async function usaPosizionePerSalita() {
+  const btn = $("btn-posizione");
+  setLoading(btn, true);
+  try {
+    await chiediPosizione();
+    await caricaCoordinateFermate();
+    const vicina = fermataPiuVicina();
+    if (!vicina)
+      return infoPosizione(
+        $("posizione-info"),
+        "Non riesco a confrontare la posizione con le fermate di questo treno. Scegli la stazione a mano."
+      );
+    const nome = titolo(vicina.fermata.stazione);
+    if (vicina.distanza <= 1500 && !viaggio) {
+      $("salita").value = vicina.fermata.stazione;
+      binarioPrecedente = null;
+      $("avviso-binario").hidden = true;
+      render();
+      infoPosizione(
+        $("posizione-info"),
+        `📍 Sei a ${nome} (${fmtDistanza(vicina.distanza)} dalla stazione): l'ho impostata come stazione di salita. Puoi cambiarla quando vuoi.`
+      );
+      toast(`Sei a ${nome}: binario aggiornato.`);
+    } else if (vicina.distanza <= 1500) {
+      infoPosizione(
+        $("posizione-info"),
+        `📍 Sei vicino a ${nome} (${fmtDistanza(vicina.distanza)} dalla stazione).`
+      );
+    } else {
+      infoPosizione(
+        $("posizione-info"),
+        `📍 La fermata di questo treno più vicina a te è ${nome}, a ${fmtDistanza(vicina.distanza)}. La stazione di salita resta quella scelta da te.`
+      );
+    }
+    aggiornaGpsInfo();
+  } catch (e) {
+    infoPosizione($("posizione-info"), e.message);
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+// Stazione più vicina in assoluto (per il tabellone), senza inviare la posizione:
+// si scaricano gli elenchi stazioni con coordinate e si confronta sul telefono.
+const elencoRegioniCache = new Map();
+async function elencoRegione(regione) {
+  if (!elencoRegioniCache.has(regione)) {
+    const { stazioni } = await api({ action: "stazioni", regione });
+    elencoRegioniCache.set(regione, stazioni || []);
+  }
+  return elencoRegioniCache.get(regione);
+}
+async function stazionePiuVicina() {
+  const principali = await elencoRegione(0);
+  const ordinate = principali
+    .map((s) => ({ ...s, d: distanzaMetri(posizione, s) }))
+    .sort((a, b) => a.d - b.d);
+  // Regioni delle 3 stazioni principali più vicine (copre i confini regionali)
+  const regioni = [...new Set(ordinate.slice(0, 3).map((s) => s.reg))];
+  const elenchi = await Promise.all(regioni.map((r) => elencoRegione(r).catch(() => [])));
+  const tutte = new Map();
+  [...principali, ...elenchi.flat()].forEach((s) => tutte.set(s.c, s));
+  let migliore = null;
+  for (const s of tutte.values()) {
+    const d = distanzaMetri(posizione, s);
+    if (!migliore || d < migliore.distanza) migliore = { stazione: s, distanza: d };
+  }
+  return migliore;
+}
+
+// Durante la modalità viaggio segue la posizione e rafforza l'avviso di discesa.
+function aggiornaGpsInfo() {
+  const el = $("gps-info");
+  if (!posizione || !treno) return infoPosizione(el, "");
+  const vicina = fermataPiuVicina();
+  const discesa = $("discesa").value;
+  const fDiscesa = treno.fermate.find((f) => f.stazione === discesa);
+  const cDiscesa = fDiscesa && coordinateFermate[fDiscesa.id];
+  if (!vicina && !cDiscesa) return infoPosizione(el, "");
+  const parti = [];
+  if (vicina)
+    parti.push(
+      vicina.distanza <= 600
+        ? `📍 Sei a ${titolo(vicina.fermata.stazione)}`
+        : `📍 Fermata più vicina: ${titolo(vicina.fermata.stazione)} (${fmtDistanza(vicina.distanza)})`
+    );
+  let distDiscesa = null;
+  if (cDiscesa) {
+    distDiscesa = distanzaMetri(posizione, cDiscesa);
+    if (fDiscesa.stazione !== vicina?.fermata.stazione || distDiscesa > 600)
+      parti.push(`mancano ${fmtDistanza(distDiscesa)} a ${titolo(discesa)}`);
+  }
+  if (posizione.precisione && posizione.precisione > 1000)
+    parti.push("posizione GPS poco precisa");
+  infoPosizione(el, parti.join(" · "));
+
+  if (!viaggio || distDiscesa === null) return;
+  const idxD = treno.fermate.findIndex((f) => f.stazione === discesa);
+  const mancanti = idxD - indiceProssima();
+  if (mancanti < 0 || treno.arrivato) return;
+  if (distDiscesa <= 3000 && distDiscesa > 900 && !gpsAvvisoVicinoFatto) {
+    gpsAvvisoVicinoFatto = true;
+    toast(`Ti stai avvicinando a ${titolo(discesa)}: mancano ${fmtDistanza(distDiscesa)}.`);
+    navigator.vibrate?.([150, 80, 150]);
+  }
+  if (distDiscesa <= 900 && !overlayFatto) {
+    overlayFatto = true;
+    $("overlay-stazione").textContent = titolo(discesa);
+    $("overlay-scendi").hidden = false;
+    navigator.vibrate?.([400, 150, 400, 150, 600]);
+  }
+}
+function avviaWatchPosizione() {
+  if (watchId !== null || !("geolocation" in navigator)) return;
+  watchId = navigator.geolocation.watchPosition(
+    (p) => {
+      posizione = {
+        lat: p.coords.latitude,
+        lon: p.coords.longitude,
+        precisione: p.coords.accuracy || null,
+        at: Date.now(),
+      };
+      if (Date.now() - gpsUltimoAggiornamento < 4000) return;
+      gpsUltimoAggiornamento = Date.now();
+      aggiornaGpsInfo();
+    },
+    () => {}, // GPS assente/impreciso: restano gli avvisi dai dati Viaggiatreno
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }
+  );
+}
+function fermaWatchPosizione() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+}
+
 async function cercaTreno(numero, preferenze) {
   errore("");
   numero = String(numero || "").trim();
@@ -106,6 +320,7 @@ async function cercaTreno(numero, preferenze) {
     mancantiPrecedente = "";
     avvisoDueFatto = false;
     overlayFatto = false;
+    gpsAvvisoVicinoFatto = false;
     await aggiorna(preferenze);
     clearInterval(timer);
     timer = setInterval(() => aggiorna(), 30_000);
@@ -128,6 +343,7 @@ async function aggiorna(preferenze) {
     treno = t;
     render(preferenze);
     errore("");
+    if (viaggio || posizione) caricaCoordinateFermate().then(aggiornaGpsInfo);
   } catch (e) {
     errore(e.message + " Riprovo automaticamente tra 30 secondi.");
   }
@@ -281,7 +497,8 @@ $("form-treno").addEventListener("submit", (e) => {
   cercaTreno($("numero").value);
 });
 $("salita").addEventListener("change", () => { binarioPrecedente = null; $("avviso-binario").hidden = true; render(); });
-$("discesa").addEventListener("change", () => { avvisoDueFatto = false; overlayFatto = false; render(); });
+$("discesa").addEventListener("change", () => { avvisoDueFatto = false; overlayFatto = false; gpsAvvisoVicinoFatto = false; render(); aggiornaGpsInfo(); });
+$("btn-posizione").addEventListener("click", usaPosizionePerSalita);
 $("btn-refresh").addEventListener("click", () => aggiorna());
 $("btn-abituale").addEventListener("click", () => {
   if (!corsa) return;
@@ -301,10 +518,22 @@ $("btn-viaggio").addEventListener("click", async () => {
   if (viaggio) {
     avvisoDueFatto = false;
     overlayFatto = false;
+    gpsAvvisoVicinoFatto = false;
     try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
     toast("Modalità viaggio attiva: ti avviso prima della tua fermata. Tieni l'app aperta.");
     renderViaggio();
+    // La posizione GPS rafforza l'avviso di discesa; se il permesso manca,
+    // restano comunque gli avvisi basati sui dati Viaggiatreno.
+    chiediPosizione()
+      .then(async () => {
+        await caricaCoordinateFermate();
+        avviaWatchPosizione();
+        aggiornaGpsInfo();
+      })
+      .catch((e) => infoPosizione($("gps-info"), e.message));
   } else {
+    fermaWatchPosizione();
+    infoPosizione($("gps-info"), "");
     try { await wakeLock?.release(); } catch {}
     wakeLock = null;
   }
@@ -324,6 +553,28 @@ $("stazione").addEventListener("input", async (e) => {
       .join("");
   } catch {}
 });
+async function caricaPartenze(st) {
+  const { partenze } = await api({ action: "partenze", codice: st.codice });
+  const box = $("partenze");
+  if (!partenze.length) {
+    box.innerHTML = "<p class='muted'>Nessuna partenza nelle prossime ore.</p>";
+    return;
+  }
+  box.innerHTML = "";
+  partenze.slice(0, 20).forEach((p, i) => {
+    const b = document.createElement("button");
+    b.className = "partenza";
+    b.style.setProperty("--i", Math.min(i, 14));
+    const rit = p.ritardo > 0 ? ` · +${p.ritardo} min` : "";
+    const bin = p.binarioEffettivoPartenzaDescrizione || p.binarioProgrammatoPartenzaDescrizione || "–";
+    b.innerHTML = `<span><strong>${p.compOrarioPartenza || ""}</strong> ${(p.compNumeroTreno || "").trim()} → ${titolo(p.destinazione)}${rit}</span><span class="bin">${bin}</span>`;
+    b.onclick = () => {
+      cercaTreno(String(p.numeroTreno));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    box.append(b);
+  });
+}
 $("form-stazione").addEventListener("submit", async (e) => {
   e.preventDefault();
   errore("");
@@ -337,30 +588,32 @@ $("form-stazione").addEventListener("submit", async (e) => {
       st = stazioni[0];
     }
     if (!st) return errore("Stazione non trovata. Controlla il nome.");
-    const { partenze } = await api({ action: "partenze", codice: st.codice });
-    const box = $("partenze");
-    if (!partenze.length) {
-      box.innerHTML = "<p class='muted'>Nessuna partenza nelle prossime ore.</p>";
-      return;
-    }
-    box.innerHTML = "";
-    partenze.slice(0, 20).forEach((p, i) => {
-      const b = document.createElement("button");
-      b.className = "partenza";
-      b.style.setProperty("--i", Math.min(i, 14));
-      const rit = p.ritardo > 0 ? ` · +${p.ritardo} min` : "";
-      const bin = p.binarioEffettivoPartenzaDescrizione || p.binarioProgrammatoPartenzaDescrizione || "–";
-      b.innerHTML = `<span><strong>${p.compOrarioPartenza || ""}</strong> ${(p.compNumeroTreno || "").trim()} → ${titolo(p.destinazione)}${rit}</span><span class="bin">${bin}</span>`;
-      b.onclick = () => {
-        cercaTreno(String(p.numeroTreno));
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      };
-      box.append(b);
-    });
+    await caricaPartenze(st);
   } catch (err) {
     errore(err.message);
   } finally {
     setLoading(btnTabellone, false);
+  }
+});
+$("btn-vicina").addEventListener("click", async () => {
+  errore("");
+  const btn = $("btn-vicina");
+  setLoading(btn, true);
+  try {
+    await chiediPosizione();
+    const vicina = await stazionePiuVicina();
+    if (!vicina) return infoPosizione($("vicina-info"), "Nessuna stazione trovata vicino a te.");
+    const nome = titolo(vicina.stazione.n);
+    $("stazione").value = nome;
+    infoPosizione(
+      $("vicina-info"),
+      `📍 La stazione più vicina a te è ${nome}, a ${fmtDistanza(vicina.distanza)}. Ecco le sue partenze:`
+    );
+    await caricaPartenze({ codice: vicina.stazione.c, nome: vicina.stazione.n });
+  } catch (e) {
+    infoPosizione($("vicina-info"), e.message);
+  } finally {
+    setLoading(btn, false);
   }
 });
 
