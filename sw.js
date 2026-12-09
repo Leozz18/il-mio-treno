@@ -1,6 +1,6 @@
 // Service worker base: cache della shell dell'app.
 // Le chiamate /api non vengono mai messe in cache: i dati treno devono essere live.
-const CACHE = "il-mio-treno-v1";
+const CACHE = "il-mio-treno-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.json", "icons/icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
