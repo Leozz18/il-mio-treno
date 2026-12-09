@@ -13,6 +13,22 @@ let viaggio = false;
 let avvisoDueFatto = false;
 let overlayFatto = false;
 let wakeLock = null;
+let fermateDaAnimare = true; // entrata in sequenza solo alla prima apertura del treno
+let badgePrecedente = "";
+let mancantiPrecedente = "";
+
+// Riavvia un'animazione CSS su un elemento
+function anima(el, classe) {
+  el.classList.remove(classe);
+  void el.offsetWidth;
+  el.classList.add(classe);
+  el.addEventListener("animationend", () => el.classList.remove(classe), { once: true });
+}
+function setLoading(btn, attivo) {
+  if (!btn) return;
+  btn.classList.toggle("loading", attivo);
+  btn.disabled = attivo;
+}
 
 const ABITUALI_DEFAULT = [
   { numero: "3665", salita: "SPRESIANO", discesa: "VENEZIA MESTRE" },
@@ -34,6 +50,7 @@ function renderAbituali() {
   abituali().forEach((a, i) => {
     const chip = document.createElement("span");
     chip.className = "chip";
+    chip.style.setProperty("--i", Math.min(i, 8));
     const apri = document.createElement("button");
     apri.className = "apri";
     apri.textContent = `${a.numero} · ${titolo(a.salita)} → ${titolo(a.discesa)}`;
@@ -76,12 +93,17 @@ async function cercaTreno(numero, preferenze) {
   numero = String(numero || "").trim();
   if (!/^\d{1,6}$/.test(numero)) return errore("Inserisci un numero di treno valido.");
   $("numero").value = numero;
+  const btnCerca = document.querySelector("#form-treno button[type=submit]");
+  setLoading(btnCerca, true);
   try {
     const { corse } = await api({ action: "cerca", numero });
     if (!corse.length)
       return errore(`Nessuna corsa trovata oggi per il treno ${numero}. Controlla il numero.`);
     corsa = corse[0];
     binarioPrecedente = null;
+    fermateDaAnimare = true;
+    badgePrecedente = "";
+    mancantiPrecedente = "";
     avvisoDueFatto = false;
     overlayFatto = false;
     await aggiorna(preferenze);
@@ -89,6 +111,8 @@ async function cercaTreno(numero, preferenze) {
     timer = setInterval(() => aggiorna(), 30_000);
   } catch (e) {
     errore(e.message);
+  } finally {
+    setLoading(btnCerca, false);
   }
 }
 
@@ -127,6 +151,8 @@ function render(preferenze) {
   const badge = $("ritardo");
   badge.textContent = rit <= 0 ? "In orario" : `Ritardo ${rit} min`;
   badge.className = "badge " + (rit <= 2 ? "ok" : rit <= 10 ? "warn" : "bad");
+  if (badgePrecedente && badge.textContent !== badgePrecedente) anima(badge, "pop");
+  badgePrecedente = badge.textContent;
 
   // Select salita/discesa (mantieni la scelta dell'utente tra un refresh e l'altro)
   const salitaSel = $("salita");
@@ -170,13 +196,17 @@ function renderBinario() {
   const eff = f.binarioEffettivoPartenzaDescrizione;
   const prog = f.binarioProgrammatoPartenzaDescrizione;
   const bin = eff || prog || "–";
-  $("binario").textContent = bin;
+  const elBinario = $("binario");
   const avviso = $("avviso-binario");
   if (binarioPrecedente && bin !== "–" && bin !== binarioPrecedente) {
     avviso.textContent = `⚠ Binario cambiato: da ${binarioPrecedente} a ${bin}!`;
     avviso.hidden = false;
+    anima(elBinario, "cambiato");
     navigator.vibrate?.([200, 100, 200]);
+  } else if (elBinario.textContent !== bin) {
+    anima(elBinario, "pop");
   }
+  elBinario.textContent = bin;
   if (bin !== "–") binarioPrecedente = bin;
   $("binario-nota").textContent = fermataPassata(f)
     ? `Partito da ${titolo(f.stazione)} alle ${fmtOra(f.partenzaReale)}`
@@ -190,7 +220,9 @@ function renderBinario() {
 function renderFermate() {
   const prossima = indiceProssima();
   const discesa = $("discesa").value;
-  $("fermate").innerHTML = treno.fermate
+  const lista = $("fermate");
+  lista.classList.toggle("entra", fermateDaAnimare);
+  lista.innerHTML = treno.fermate
     .map((f, i) => {
       const reale = f.arrivoReale || f.partenzaReale;
       const teorica = f.arrivo_teorico || f.partenza_teorica;
@@ -206,9 +238,10 @@ function renderFermate() {
         i === prossima && !treno.arrivato ? "prossima" : "",
         f.stazione === discesa ? "discesa" : "",
       ].join(" ");
-      return `<li class="${classi}"><span>${titolo(f.stazione)}${bin ? ` · bin. ${bin}` : ""}</span><span class="orari">${orari}</span></li>`;
+      return `<li class="${classi}" style="--i:${Math.min(i, 14)}"><span>${titolo(f.stazione)}${bin ? ` · bin. ${bin}` : ""}</span><span class="orari">${orari}</span></li>`;
     })
     .join("");
+  fermateDaAnimare = false;
   const totale = treno.fermate.length - 1;
   const fatte = Math.min(prossima, totale);
   $("progress").style.width = totale ? `${(fatte / totale) * 100}%` : "0%";
@@ -226,6 +259,8 @@ function renderViaggio() {
   else
     el.textContent = `${mancanti + 1} fermate a ${titolo(discesa)} · prossima: ${titolo(treno.fermate[prossima].stazione)}`;
 
+  if (mancantiPrecedente && el.textContent !== mancantiPrecedente) anima(el, "pop");
+  mancantiPrecedente = el.textContent;
   if (!viaggio) return;
   if (mancanti === 1 && !avvisoDueFatto) {
     avvisoDueFatto = true;
@@ -262,6 +297,7 @@ $("btn-abituale").addEventListener("click", () => {
 $("btn-viaggio").addEventListener("click", async () => {
   viaggio = !viaggio;
   $("btn-viaggio").textContent = viaggio ? "Ferma modalità viaggio" : "Modalità viaggio";
+  $("btn-viaggio").classList.toggle("attivo", viaggio);
   if (viaggio) {
     avvisoDueFatto = false;
     overlayFatto = false;
@@ -292,6 +328,8 @@ $("form-stazione").addEventListener("submit", async (e) => {
   e.preventDefault();
   errore("");
   const nome = $("stazione").value.trim().toUpperCase();
+  const btnTabellone = document.querySelector("#form-stazione button[type=submit]");
+  setLoading(btnTabellone, true);
   try {
     let st = stazioniCache.find((s) => s.nome === nome);
     if (!st) {
@@ -306,9 +344,10 @@ $("form-stazione").addEventListener("submit", async (e) => {
       return;
     }
     box.innerHTML = "";
-    partenze.slice(0, 20).forEach((p) => {
+    partenze.slice(0, 20).forEach((p, i) => {
       const b = document.createElement("button");
       b.className = "partenza";
+      b.style.setProperty("--i", Math.min(i, 14));
       const rit = p.ritardo > 0 ? ` · +${p.ritardo} min` : "";
       const bin = p.binarioEffettivoPartenzaDescrizione || p.binarioProgrammatoPartenzaDescrizione || "–";
       b.innerHTML = `<span><strong>${p.compOrarioPartenza || ""}</strong> ${(p.compNumeroTreno || "").trim()} → ${titolo(p.destinazione)}${rit}</span><span class="bin">${bin}</span>`;
@@ -320,6 +359,8 @@ $("form-stazione").addEventListener("submit", async (e) => {
     });
   } catch (err) {
     errore(err.message);
+  } finally {
+    setLoading(btnTabellone, false);
   }
 });
 
