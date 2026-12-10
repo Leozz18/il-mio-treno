@@ -1,6 +1,6 @@
 // Interfaccia del sito. Logica pura in js/logica.js, rete in js/api.js,
 // posizione GPS in js/gps.js: qui resta lo stato e il rendering.
-import { titolo, fermataPartita, fermataSoppressa, indiceProssima as calcolaProssima } from "./js/logica.js";
+import { titolo, fermataPartita, fermataSoppressa, statoBinario, indiceProssima as calcolaProssima } from "./js/logica.js";
 import { api } from "./js/api.js";
 import {
   distanzaMetri, fmtDistanza, chiediPosizione,
@@ -404,13 +404,12 @@ function render(preferenze) {
 
 function renderBinario() {
   const f = treno.fermate.find((x) => x.stazione === $("salita").value) || treno.fermate[0];
-  const eff = f.binarioEffettivoPartenzaDescrizione;
-  const prog = f.binarioProgrammatoPartenzaDescrizione;
-  const bin = eff || prog || "–";
+  const { numero: bin, tipo, programmato: prog } = statoBinario(f);
   const elBinario = $("binario");
   const avviso = $("avviso-binario");
-  if (binarioPrecedente && bin !== "–" && bin !== binarioPrecedente) {
-    avviso.textContent = `⚠ Binario cambiato: da ${binarioPrecedente} a ${bin}!`;
+  // Avviso solo quando il binario effettivo cambia rispetto a prima.
+  if (binarioPrecedente && tipo === "effettivo" && bin !== binarioPrecedente.numero) {
+    avviso.textContent = `⚠ Binario cambiato: da ${binarioPrecedente.numero} a ${bin}!`;
     avviso.hidden = false;
     anima(elBinario, "cambiato");
     navigator.vibrate?.([200, 100, 200]);
@@ -418,7 +417,10 @@ function renderBinario() {
     anima(elBinario, "pop");
   }
   elBinario.textContent = bin;
-  if (bin !== "–") binarioPrecedente = bin;
+  elBinario.classList.toggle("programmato", tipo !== "effettivo");
+  $("binario-label").textContent =
+    tipo === "programmato" ? "Binario programmato, da confermare" : "Binario";
+  if (bin !== "–") binarioPrecedente = { numero: bin, tipo };
   // "Partito" solo con partenzaReale: col solo arrivo il treno è in stazione.
   $("binario-nota").textContent = soppressa(f)
     ? `⚠ Fermata di ${titolo(f.stazione)} soppressa per questo treno.`
@@ -426,11 +428,13 @@ function renderBinario() {
       ? `Partito da ${titolo(f.stazione)} alle ${fmtOra(f.partenzaReale)}`
       : f.arrivoReale
         ? `In stazione a ${titolo(f.stazione)} · arrivato alle ${fmtOra(f.arrivoReale)} · partenza ${fmtOra(f.partenza_teorica)}`
-        : eff
-          ? prog && prog !== eff
-            ? `A ${titolo(f.stazione)} · programmato ${prog}, ora ${eff} · può ancora cambiare`
+        : tipo === "effettivo"
+          ? prog && prog !== bin
+            ? `A ${titolo(f.stazione)} · programmato ${prog}, ora ${bin} · può ancora cambiare`
             : `A ${titolo(f.stazione)} · partenza ${fmtOra(f.partenza_teorica)} · può ancora cambiare`
-          : `A ${titolo(f.stazione)} · binario non ancora assegnato`;
+          : tipo === "programmato"
+            ? `A ${titolo(f.stazione)} · partenza ${fmtOra(f.partenza_teorica)}`
+            : `A ${titolo(f.stazione)} · binario non ancora assegnato`;
 }
 
 function renderFermate() {
@@ -471,9 +475,6 @@ function renderFermate() {
     })
   );
   fermateDaAnimare = false;
-  const totale = treno.fermate.length - 1;
-  const fatte = Math.min(prossima, totale);
-  $("progress").style.width = totale ? `${(fatte / totale) * 100}%` : "0%";
 }
 
 function renderViaggio() {

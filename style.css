@@ -86,11 +86,15 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
   margin-top: 14px; padding: 12px 14px; border-radius: 12px;
   border: 1px solid var(--warn); color: var(--warn); font-weight: 600;
 }
-.binario-box { text-align: center; padding: 10px 0 4px; }
+.binario-box { text-align: center; padding: 6px 0 2px; }
+.tratta-compatta { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.tratta-campo { flex: 1; min-width: 0; }
+.tratta-campo label { margin: 0 0 4px; }
+.tratta-campo select { font-size: 16px; padding: 10px; text-overflow: ellipsis; }
+.tratta-freccia { padding-bottom: 12px; color: var(--muted); font-weight: 700; }
 .binario-label { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
-.binario { font-size: 110px; line-height: 1.05; font-weight: 800; letter-spacing: -0.03em; }
-.progress-wrap { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 14px 0 8px; }
-.progress { height: 100%; width: 0; background: var(--text); border-radius: 999px; transition: width 0.6s ease; }
+.binario { font-size: 110px; line-height: 1.05; font-weight: 800; letter-spacing: -0.03em; transition: color 0.4s ease; }
+.binario.programmato { color: var(--muted); }
 .mancanti { font-weight: 600; margin: 12px 0 0; }
 .btn-posizione { width: 100%; margin-top: 10px; font-weight: 600; }
 #tabellone .btn-posizione { margin-top: 0; margin-bottom: 6px; }
@@ -101,8 +105,9 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
 }
 .fermate { list-style: none; margin: 0; padding: 0; }
 .fermate li {
+  position: relative;
   display: flex; justify-content: space-between; gap: 12px;
-  padding: 10px 4px; border-bottom: 1px solid var(--line);
+  padding: 10px 4px 10px 30px;
 }
 .fermate li:last-child { border-bottom: 0; }
 .fermate .passata { color: var(--muted); }
@@ -217,10 +222,6 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
   50% { box-shadow: 0 0 0 6px transparent; }
 }
 @keyframes gira { to { transform: rotate(360deg); } }
-@keyframes scorri-luce {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
 @keyframes toast-su {
   from { opacity: 0; transform: translateY(18px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -293,40 +294,44 @@ button.loading::after {
 .errore:not([hidden]) { animation: entra-riga 0.3s ease both, scuoti 0.3s ease 0.05s; }
 .mancanti.pop { animation: entra-riga 0.35s ease both; }
 
-/* Barra di progressione fluida con luce che scorre */
-.progress-wrap { position: relative; }
-.progress {
-  position: relative;
-  overflow: hidden;
-  transition: width 1s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.progress::after {
-  content: "";
-  position: absolute; inset: 0;
-  width: 40%;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg) 45%, transparent), transparent);
-  animation: scorri-luce 2.4s ease-in-out infinite;
-}
 
-/* Fermate: pallini di stato e entrata in sequenza solo alla prima apertura */
+/* Fermate: linea verticale che si colora fin dove è arrivato il treno
+   (sostituisce la barra di progresso), pallini di stato */
 .fermate li { transition: color 0.4s ease, background-color 0.4s ease; }
 .fermate li > span:first-child { flex: 1; }
+.fermate li::after {
+  content: "";
+  position: absolute;
+  left: 9px; top: 0; bottom: 0;
+  width: 2px;
+  background: var(--line);
+  transition: background-color 0.6s ease;
+}
+.fermate li:first-child::after { top: 50%; }
+.fermate li:last-child::after { bottom: 50%; }
+.fermate li.passata::after { background: var(--text); }
+.fermate li.prossima::after {
+  background: linear-gradient(to bottom, var(--text) 0 50%, var(--line) 50% 100%);
+}
 .fermate li::before {
   content: "";
-  flex: none;
-  align-self: center;
+  position: absolute;
+  left: 4px; top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
   width: 9px; height: 9px;
   border-radius: 50%;
   border: 2px solid var(--muted);
-  background: transparent;
+  background: var(--card);
   transition: background-color 0.4s ease, border-color 0.4s ease;
 }
-.fermate li.passata::before { background: var(--muted); }
+.fermate li.passata::before { background: var(--text); border-color: var(--text); }
 .fermate li.prossima::before {
   background: var(--text);
   border-color: var(--text);
   animation: pulse-punto 1.8s ease-in-out infinite;
 }
+.fermate li.soppressa::before { border-color: var(--bad); }
 .fermate.entra li {
   animation: entra-riga 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--i, 0) * 45ms);

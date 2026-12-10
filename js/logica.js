@@ -71,6 +71,16 @@ export function indiceProssima(fermate, meta = {}) {
   return ultima;
 }
 
+// Binario di salita: Viaggiatreno distingue programmato ed effettivo.
+// Solo programmato = da confermare, non "non ancora assegnato".
+export function statoBinario(f) {
+  const effettivo = f?.binarioEffettivoPartenzaDescrizione || null;
+  const programmato = f?.binarioProgrammatoPartenzaDescrizione || null;
+  if (effettivo) return { numero: effettivo, tipo: "effettivo", programmato };
+  if (programmato) return { numero: programmato, tipo: "programmato", programmato };
+  return { numero: "–", tipo: "assente", programmato: null };
+}
+
 // Distanza in metri tra due coordinate {lat, lon} (formula dell'emisenoverso).
 export function distanzaMetri(a, b) {
   const R = 6371000;

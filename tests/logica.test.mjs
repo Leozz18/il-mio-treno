@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  fermataPartita, fermataSoppressa, indiceProssima,
+  fermataPartita, fermataSoppressa, statoBinario, indiceProssima,
   distanzaMetri, dataViaggiatreno,
 } from "../js/logica.js";
 
@@ -92,4 +92,15 @@ test("data Viaggiatreno: ora solare e ora legale Europe/Rome", () => {
     dataViaggiatreno(new Date("2026-07-15T10:45:00Z")),
     "Wed Jul 15 2026 12:45:00 GMT+0200"
   );
+});
+
+test("binario programmato distinto da effettivo", () => {
+  // Fixture reale: Conegliano ha solo il programmato "3".
+  assert.deepEqual(statoBinario(treno.fermate[0]), { numero: "3", tipo: "programmato", programmato: "3" });
+  assert.deepEqual(
+    statoBinario({ binarioProgrammatoPartenzaDescrizione: "3", binarioEffettivoPartenzaDescrizione: "5" }),
+    { numero: "5", tipo: "effettivo", programmato: "3" }
+  );
+  assert.deepEqual(statoBinario(treno.fermate.at(-1)), { numero: "–", tipo: "assente", programmato: null });
+  assert.equal(statoBinario(null).tipo, "assente");
 });

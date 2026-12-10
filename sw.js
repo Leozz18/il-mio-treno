@@ -2,7 +2,7 @@
 // del codice arriva subito anche se ci si dimentica di cambiare versione
 // della cache; la cache resta come fallback offline.
 // Le chiamate /api e /_vercel non vengono mai messe in cache: dati live.
-const CACHE = "il-mio-treno-v9";
+const CACHE = "il-mio-treno-v10";
 const SHELL = [
   "./", "index.html", "style.css", "app.js",
   "js/logica.js", "js/api.js", "js/gps.js", "js/salvataggi.js",

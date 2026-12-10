@@ -41,22 +41,26 @@
 
     <div id="avviso-binario" class="avviso" hidden></div>
 
-    <label for="salita">Salgo a</label>
-    <select id="salita"></select>
-    <button id="btn-posizione" type="button" class="btn-posizione">📍 Usa la mia posizione</button>
-    <p id="posizione-info" class="muted small" hidden></p>
-
     <div class="binario-box">
-      <div class="binario-label">Binario</div>
+      <div id="binario-label" class="binario-label">Binario</div>
       <div id="binario" class="binario">–</div>
       <div id="binario-nota" class="muted"></div>
     </div>
 
-    <div class="progress-wrap" aria-hidden="true"><div id="progress" class="progress"></div></div>
+    <div class="tratta-compatta">
+      <div class="tratta-campo">
+        <label for="salita">Salgo a</label>
+        <select id="salita"></select>
+      </div>
+      <span class="tratta-freccia" aria-hidden="true">→</span>
+      <div class="tratta-campo">
+        <label for="discesa">Scendo a</label>
+        <select id="discesa"></select>
+      </div>
+    </div>
+    <button id="btn-posizione" type="button" class="btn-posizione">📍 Usa la mia posizione</button>
+    <p id="posizione-info" class="muted small" hidden></p>
     <p id="stato" class="muted"></p>
-
-    <label for="discesa">Scendo a</label>
-    <select id="discesa"></select>
     <div class="row">
       <button id="btn-viaggio" class="primary grow">Modalità viaggio</button>
       <button id="btn-abituale">★ Abituale</button>
