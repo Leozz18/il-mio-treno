@@ -116,6 +116,13 @@ button.linklike { border: 0; background: none; padding: 0; font-size: inherit; c
   text-align: left; border: 0; border-bottom: 1px solid var(--line);
   border-radius: 0; padding: 12px 4px; background: none;
 }
+.stazione-abituale {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 12px;
+}
+.stazione-abituale .stato { font-weight: 600; }
+.stazione-abituale button { padding: 8px 14px; font-size: 15px; }
+.stazione-abituale .rimuovi { color: var(--muted); }
 .partenza:last-child { border-bottom: 0; }
 .partenza .bin { font-weight: 800; font-size: 20px; min-width: 44px; text-align: right; }
 #overlay-scendi {

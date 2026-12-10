@@ -563,6 +563,55 @@ $("overlay-ok").addEventListener("click", () => ($("overlay-scendi").hidden = tr
 
 // Tabellone partenze
 let stazioniCache = [];
+let stazioneCorrente = null; // {codice, nome} dell'ultimo tabellone caricato
+
+// Stazione abituale del tabellone: una sola, salvata sul telefono.
+// Nessuna preimpostata: i nuovi utenti partono vuoti e la scelgono loro;
+// se c'è, all'apertura le sue partenze si caricano da sole.
+function stazioneAbituale() {
+  try {
+    const v = JSON.parse(localStorage.getItem("stazioneAbituale"));
+    if (v && v.codice && v.nome) return v;
+  } catch {}
+  return null;
+}
+function renderStazioneAbituale() {
+  const box = $("stazione-abituale");
+  box.innerHTML = "";
+  const abituale = stazioneAbituale();
+  const corrente = stazioneCorrente;
+  const stessa = abituale && corrente && abituale.codice === corrente.codice;
+  if (stessa) {
+    const stato = document.createElement("span");
+    stato.className = "stato";
+    stato.textContent = `★ Stazione abituale: ${titolo(abituale.nome)}`;
+    const rimuovi = document.createElement("button");
+    rimuovi.className = "rimuovi";
+    rimuovi.textContent = "Rimuovi";
+    rimuovi.onclick = () => {
+      localStorage.removeItem("stazioneAbituale");
+      renderStazioneAbituale();
+      toast("Stazione abituale rimossa.");
+    };
+    box.append(stato, rimuovi);
+  } else if (corrente) {
+    const salva = document.createElement("button");
+    salva.textContent = abituale
+      ? `★ Salva ${titolo(corrente.nome)} come abituale (sostituisce ${titolo(abituale.nome)})`
+      : `★ Salva ${titolo(corrente.nome)} come stazione abituale`;
+    salva.onclick = () => {
+      localStorage.setItem("stazioneAbituale", JSON.stringify(corrente));
+      renderStazioneAbituale();
+      toast(`Stazione abituale salvata: ${titolo(corrente.nome)}. Le sue partenze si caricheranno da sole all'apertura.`);
+    };
+    box.append(salva);
+  } else if (!abituale) {
+    const hint = document.createElement("span");
+    hint.className = "muted small";
+    hint.textContent = "Cerca la tua stazione e salvala come abituale: le partenze si caricheranno da sole all'apertura.";
+    box.append(hint);
+  }
+}
 $("stazione").addEventListener("input", async (e) => {
   const nome = e.target.value.trim();
   if (nome.length < 3) return;
@@ -576,6 +625,8 @@ $("stazione").addEventListener("input", async (e) => {
 });
 async function caricaPartenze(st) {
   const { partenze } = await api({ action: "partenze", codice: st.codice });
+  stazioneCorrente = { codice: st.codice, nome: st.nome };
+  renderStazioneAbituale();
   const box = $("partenze");
   if (!partenze.length) {
     box.innerHTML = "<p class='muted'>Nessuna partenza nelle prossime ore.</p>";
@@ -639,4 +690,17 @@ $("btn-vicina").addEventListener("click", async () => {
 });
 
 renderAbituali();
+renderStazioneAbituale();
+// Se c'è una stazione abituale, il tabellone parte già con le sue partenze.
+// La posizione resta un'azione esplicita col suo pulsante, mai automatica.
+const abitualeIniziale = stazioneAbituale();
+if (abitualeIniziale) {
+  $("stazione").value = titolo(abitualeIniziale.nome);
+  caricaPartenze(abitualeIniziale).catch((e) =>
+    infoPosizione(
+      $("vicina-info"),
+      `Non sono riuscito a caricare le partenze di ${titolo(abitualeIniziale.nome)}: ${e.message} Tocca Tabellone per riprovare.`
+    )
+  );
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
