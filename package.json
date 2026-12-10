@@ -1,0 +1,9 @@
+{
+  "name": "il-mio-treno",
+  "private": true,
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "test": "node --test tests/logica.test.mjs"
+  },
+  "type": "module"
+}

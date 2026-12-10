@@ -14,6 +14,8 @@
 // Nota: Viaggiatreno risponde su http con uno User-Agent da browser;
 // senza UA (o su https da alcuni IP) Akamai può rispondere "Access Denied".
 
+import { dataViaggiatreno } from "../js/logica.js";
+
 const BASE = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno";
 const UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
@@ -187,16 +189,9 @@ export default async function handler(req, res) {
 
     if (action === "partenze") {
       if (!isCodice(q.codice)) return send(res, 400, { error: "Codice stazione non valido." });
-      // Viaggiatreno vuole una data tipo "Wed Dec 09 2026 18:28:56 GMT+0100"
-      const now = new Date();
-      const dataStr = now
-        .toLocaleString("en-US", { timeZone: "Europe/Rome", hour12: false })
-        .replace(",", "");
-      const d = new Date(dataStr);
-      const giorni = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      const mesi = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const pad = (n) => String(n).padStart(2, "0");
-      const fmt = `${giorni[d.getDay()]} ${mesi[d.getMonth()]} ${pad(d.getDate())} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} GMT+0100`;
+      // Viaggiatreno vuole una data tipo "Wed Dec 09 2026 18:28:56 GMT+0100".
+      // dataViaggiatreno usa Europe/Rome vero: d'estate GMT+0200 (ora legale).
+      const fmt = dataViaggiatreno();
       const r = await vt(`partenze/${q.codice}/${encodeURIComponent(fmt)}`);
       let data;
       try {

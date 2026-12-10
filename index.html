@@ -21,10 +21,11 @@
     <form id="form-treno">
       <label for="numero">Numero treno</label>
       <div class="row">
-        <input id="numero" inputmode="numeric" autocomplete="off" placeholder="Es. 3665" maxlength="6">
+        <input id="numero" inputmode="numeric" autocomplete="off" placeholder="Es. 12345" maxlength="6">
         <button type="submit" class="primary">Cerca</button>
       </div>
     </form>
+    <div id="scelta-corsa" hidden></div>
     <div id="abituali"></div>
     <p id="errore" class="errore" hidden></p>
   </section>
@@ -127,7 +128,7 @@
   <button id="btn-privacy" type="button">Privacy</button>
 </footer>
 
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 <script>
   window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
 </script>

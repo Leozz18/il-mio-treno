@@ -1,9 +1,19 @@
-"use strict";
+// Interfaccia del sito. Logica pura in js/logica.js, rete in js/api.js,
+// posizione GPS in js/gps.js: qui resta lo stato e il rendering.
+import { titolo, fermataPartita, fermataSoppressa, indiceProssima as calcolaProssima } from "./js/logica.js";
+import { api } from "./js/api.js";
+import {
+  distanzaMetri, fmtDistanza, chiediPosizione,
+  avviaWatchPosizione as avviaWatch, fermaWatchPosizione,
+} from "./js/gps.js";
+import {
+  abituali, salvaAbituali, stazioneAbituale,
+  salvaStazioneAbituale, rimuoviStazioneAbituale,
+} from "./js/salvataggi.js";
+
 const $ = (id) => document.getElementById(id);
 const fmtOra = (ms) =>
   ms ? new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "–";
-const titolo = (s) =>
-  (s || "").toLowerCase().replace(/(^|[\s.'])\S/g, (c) => c.toUpperCase());
 
 let treno = null; // dati andamentoTreno
 let corsa = null; // {numero, codOrigine, timestamp}
@@ -18,7 +28,6 @@ let badgePrecedente = "";
 let mancantiPrecedente = "";
 // Posizione GPS (resta sul dispositivo, mai inviata a server)
 let posizione = null; // {lat, lon, precisione, at}
-let watchId = null;
 let coordinateFermate = {}; // codice stazione -> {lat, lon}
 let gpsAvvisoVicinoFatto = false;
 let gpsUltimoAggiornamento = 0;
@@ -36,24 +45,17 @@ function setLoading(btn, attivo) {
   btn.disabled = attivo;
 }
 
-const ABITUALI_DEFAULT = [
-  { numero: "3665", salita: "SPRESIANO", discesa: "VENEZIA MESTRE" },
-  { numero: "3506", salita: "VENEZIA MESTRE", discesa: "PADOVA" },
-];
-function abituali() {
-  try {
-    const v = JSON.parse(localStorage.getItem("abituali"));
-    if (Array.isArray(v)) return v;
-  } catch {}
-  return ABITUALI_DEFAULT;
-}
-function salvaAbituali(v) {
-  localStorage.setItem("abituali", JSON.stringify(v));
-}
 function renderAbituali() {
   const box = $("abituali");
-  box.innerHTML = "";
-  abituali().forEach((a, i) => {
+  box.replaceChildren();
+  const lista = abituali();
+  if (!lista.length) {
+    const hint = document.createElement("p");
+    hint.className = "muted small";
+    hint.textContent = "Nessun treno abituale: cerca un treno e tocca ★ Abituale per salvarlo qui.";
+    box.append(hint);
+  }
+  lista.forEach((a, i) => {
     const chip = document.createElement("span");
     chip.className = "chip";
     chip.style.setProperty("--i", Math.min(i, 8));
@@ -75,12 +77,6 @@ function renderAbituali() {
   });
 }
 
-async function api(params) {
-  const r = await fetch(`api/treno?${new URLSearchParams(params)}`);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "Servizio orari non disponibile.");
-  return data;
-}
 function errore(msg) {
   const e = $("errore");
   e.textContent = msg || "";
@@ -97,48 +93,6 @@ function toast(msg, ms = 6000) {
 // ---------- Posizione GPS ----------
 // La posizione del telefono non lascia mai il dispositivo: le coordinate
 // delle stazioni arrivano dal proxy, i calcoli di distanza avvengono qui.
-function distanzaMetri(a, b) {
-  const R = 6371000;
-  const rad = (g) => (g * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLon = rad(b.lon - a.lon);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-function fmtDistanza(m) {
-  if (m < 950) return `circa ${Math.max(50, Math.round(m / 50) * 50)} m`;
-  return `circa ${(m / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`;
-}
-function chiediPosizione() {
-  return new Promise((resolve, reject) => {
-    if (!("geolocation" in navigator))
-      return reject(new Error("Questo dispositivo non supporta la posizione GPS."));
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        posizione = {
-          lat: p.coords.latitude,
-          lon: p.coords.longitude,
-          precisione: p.coords.accuracy || null,
-          at: Date.now(),
-        };
-        resolve(posizione);
-      },
-      (e) =>
-        reject(
-          new Error(
-            e.code === 1
-              ? "Permesso posizione negato. Puoi scegliere la stazione a mano, oppure dare il permesso nelle impostazioni del browser."
-              : e.code === 3
-                ? "La posizione ci mette troppo ad arrivare. Riprova tra poco, magari all'aperto."
-                : "Posizione non disponibile ora. Puoi scegliere la stazione a mano."
-          )
-        ),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
-    );
-  });
-}
 async function caricaCoordinateFermate() {
   if (!treno) return;
   const mancanti = treno.fermate
@@ -171,7 +125,7 @@ async function usaPosizionePerSalita() {
   const btn = $("btn-posizione");
   setLoading(btn, true);
   try {
-    await chiediPosizione();
+    posizione = await chiediPosizione();
     await caricaCoordinateFermate();
     const vicina = fermataPiuVicina();
     if (!vicina)
@@ -301,26 +255,51 @@ function aggiornaGpsInfo() {
   }
 }
 function avviaWatchPosizione() {
-  if (watchId !== null || !("geolocation" in navigator)) return;
-  watchId = navigator.geolocation.watchPosition(
-    (p) => {
-      posizione = {
-        lat: p.coords.latitude,
-        lon: p.coords.longitude,
-        precisione: p.coords.accuracy || null,
-        at: Date.now(),
-      };
-      if (Date.now() - gpsUltimoAggiornamento < 4000) return;
-      gpsUltimoAggiornamento = Date.now();
-      aggiornaGpsInfo();
-    },
-    () => {}, // GPS assente/impreciso: restano gli avvisi dai dati Viaggiatreno
-    { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }
-  );
+  avviaWatch((pos) => {
+    posizione = pos;
+    if (Date.now() - gpsUltimoAggiornamento < 4000) return;
+    gpsUltimoAggiornamento = Date.now();
+    aggiornaGpsInfo();
+  });
 }
-function fermaWatchPosizione() {
-  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-  watchId = null;
+
+function nascondiSceltaCorsa() {
+  const box = $("scelta-corsa");
+  box.replaceChildren();
+  box.hidden = true;
+}
+function mostraSceltaCorsa(corse, preferenze) {
+  const box = $("scelta-corsa");
+  box.replaceChildren();
+  const testo = document.createElement("p");
+  testo.className = "muted small";
+  testo.textContent = "Ci sono più corse con questo numero oggi: quale stai prendendo?";
+  box.append(testo);
+  corse.forEach((c) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "scelta-corsa-btn";
+    b.textContent = c.label || `${c.numero} da ${c.codOrigine}`;
+    b.onclick = async () => {
+      nascondiSceltaCorsa();
+      try { await avviaCorsa(c, preferenze); } catch (e) { errore(e.message); }
+    };
+    box.append(b);
+  });
+  box.hidden = false;
+}
+async function avviaCorsa(c, preferenze) {
+  corsa = c;
+  binarioPrecedente = null;
+  fermateDaAnimare = true;
+  badgePrecedente = "";
+  mancantiPrecedente = "";
+  avvisoDueFatto = false;
+  overlayFatto = false;
+  gpsAvvisoVicinoFatto = false;
+  await aggiorna(preferenze);
+  clearInterval(timer);
+  timer = setInterval(() => aggiorna(), 30_000);
 }
 
 async function cercaTreno(numero, preferenze) {
@@ -331,20 +310,14 @@ async function cercaTreno(numero, preferenze) {
   const btnCerca = document.querySelector("#form-treno button[type=submit]");
   setLoading(btnCerca, true);
   try {
-    const { corse } = await api({ action: "cerca", numero });
+    const { corse: grezze } = await api({ action: "cerca", numero });
+    // Stesso numero, più corse (origini/date diverse): sceglie l'utente.
+    const corse = [...new Map(grezze.map((c) => [`${c.codOrigine}-${c.timestamp}`, c])).values()];
     if (!corse.length)
       return errore(`Nessuna corsa trovata oggi per il treno ${numero}. Controlla il numero.`);
-    corsa = corse[0];
-    binarioPrecedente = null;
-    fermateDaAnimare = true;
-    badgePrecedente = "";
-    mancantiPrecedente = "";
-    avvisoDueFatto = false;
-    overlayFatto = false;
-    gpsAvvisoVicinoFatto = false;
-    await aggiorna(preferenze);
-    clearInterval(timer);
-    timer = setInterval(() => aggiorna(), 30_000);
+    if (corse.length > 1) return mostraSceltaCorsa(corse, preferenze);
+    nascondiSceltaCorsa();
+    await avviaCorsa(corse[0], preferenze);
   } catch (e) {
     errore(e.message);
   } finally {
@@ -370,12 +343,9 @@ async function aggiorna(preferenze) {
   }
 }
 
-function fermataPassata(f) {
-  return Boolean(f.partenzaReale || f.arrivoReale);
-}
+const soppressa = (f) => fermataSoppressa(f, treno?.fermateSoppresse);
 function indiceProssima() {
-  const i = treno.fermate.findIndex((f) => !fermataPassata(f));
-  return i === -1 ? treno.fermate.length - 1 : i;
+  return calcolaProssima(treno.fermate, treno);
 }
 
 function render(preferenze) {
@@ -396,11 +366,15 @@ function render(preferenze) {
   const discesaSel = $("discesa");
   const salitaVal = preferenze?.salita || salitaSel.value;
   const discesaVal = preferenze?.discesa || discesaSel.value;
-  const opzioni = t.fermate.map(
-    (f) => `<option value="${f.stazione}">${titolo(f.stazione)}</option>`
-  ).join("");
-  salitaSel.innerHTML = opzioni;
-  discesaSel.innerHTML = opzioni;
+  const opzioni = () =>
+    t.fermate.map((f) => {
+      const o = document.createElement("option");
+      o.value = f.stazione;
+      o.textContent = titolo(f.stazione) + (soppressa(f) ? " (soppressa)" : "");
+      return o;
+    });
+  salitaSel.replaceChildren(...opzioni());
+  discesaSel.replaceChildren(...opzioni());
   const prossima = indiceProssima();
   salitaSel.value =
     t.fermate.some((f) => f.stazione === salitaVal) && salitaVal
@@ -445,13 +419,18 @@ function renderBinario() {
   }
   elBinario.textContent = bin;
   if (bin !== "–") binarioPrecedente = bin;
-  $("binario-nota").textContent = fermataPassata(f)
-    ? `Partito da ${titolo(f.stazione)} alle ${fmtOra(f.partenzaReale)}`
-    : eff
-      ? prog && prog !== eff
-        ? `A ${titolo(f.stazione)} · programmato ${prog}, ora ${eff} · può ancora cambiare`
-        : `A ${titolo(f.stazione)} · partenza ${fmtOra(f.partenza_teorica)} · può ancora cambiare`
-      : `A ${titolo(f.stazione)} · binario non ancora assegnato`;
+  // "Partito" solo con partenzaReale: col solo arrivo il treno è in stazione.
+  $("binario-nota").textContent = soppressa(f)
+    ? `⚠ Fermata di ${titolo(f.stazione)} soppressa per questo treno.`
+    : f.partenzaReale
+      ? `Partito da ${titolo(f.stazione)} alle ${fmtOra(f.partenzaReale)}`
+      : f.arrivoReale
+        ? `In stazione a ${titolo(f.stazione)} · arrivato alle ${fmtOra(f.arrivoReale)} · partenza ${fmtOra(f.partenza_teorica)}`
+        : eff
+          ? prog && prog !== eff
+            ? `A ${titolo(f.stazione)} · programmato ${prog}, ora ${eff} · può ancora cambiare`
+            : `A ${titolo(f.stazione)} · partenza ${fmtOra(f.partenza_teorica)} · può ancora cambiare`
+          : `A ${titolo(f.stazione)} · binario non ancora assegnato`;
 }
 
 function renderFermate() {
@@ -459,25 +438,38 @@ function renderFermate() {
   const discesa = $("discesa").value;
   const lista = $("fermate");
   lista.classList.toggle("entra", fermateDaAnimare);
-  lista.innerHTML = treno.fermate
-    .map((f, i) => {
+  // Dati esterni solo via textContent, mai innerHTML.
+  lista.replaceChildren(
+    ...treno.fermate.map((f, i) => {
+      const li = document.createElement("li");
+      li.style.setProperty("--i", Math.min(i, 14));
+      if (i < prossima || fermataPartita(f, { ultima: i === treno.fermate.length - 1 }))
+        li.classList.add("passata");
+      if (soppressa(f)) li.classList.add("soppressa");
+      if (i === prossima && !treno.arrivato) li.classList.add("prossima");
+      if (f.stazione === discesa) li.classList.add("discesa");
+      const nome = document.createElement("span");
+      const bin = f.binarioEffettivoPartenzaDescrizione || f.binarioEffettivoArrivoDescrizione;
+      nome.textContent =
+        titolo(f.stazione) + (bin ? ` · bin. ${bin}` : "") + (soppressa(f) ? " · soppressa" : "");
+      const orari = document.createElement("span");
+      orari.className = "orari";
       const reale = f.arrivoReale || f.partenzaReale;
       const teorica = f.arrivo_teorico || f.partenza_teorica;
       const prevista = f.effettiva && f.effettiva !== teorica ? f.effettiva : null;
-      const orari = reale
-        ? `<span class="reale">${fmtOra(reale)}</span>`
-        : prevista
-          ? `<span class="prog">${fmtOra(teorica)}</span><span class="reale">${fmtOra(prevista)}</span>`
-          : fmtOra(teorica);
-      const bin = f.binarioEffettivoPartenzaDescrizione || f.binarioEffettivoArrivoDescrizione;
-      const classi = [
-        fermataPassata(f) ? "passata" : "",
-        i === prossima && !treno.arrivato ? "prossima" : "",
-        f.stazione === discesa ? "discesa" : "",
-      ].join(" ");
-      return `<li class="${classi}" style="--i:${Math.min(i, 14)}"><span>${titolo(f.stazione)}${bin ? ` · bin. ${bin}` : ""}</span><span class="orari">${orari}</span></li>`;
+      const span = (classe, testo) => {
+        const el = document.createElement("span");
+        if (classe) el.className = classe;
+        el.textContent = testo;
+        return el;
+      };
+      if (reale) orari.append(span("reale", fmtOra(reale)));
+      else if (prevista) orari.append(span("prog", fmtOra(teorica)), span("reale", fmtOra(prevista)));
+      else orari.append(span("", fmtOra(teorica)));
+      li.append(nome, orari);
+      return li;
     })
-    .join("");
+  );
   fermateDaAnimare = false;
   const totale = treno.fermate.length - 1;
   const fatte = Math.min(prossima, totale);
@@ -490,7 +482,9 @@ function renderViaggio() {
   const prossima = indiceProssima();
   const mancanti = idxD - prossima; // 0 = la prossima è la discesa
   const el = $("mancanti");
-  if (treno.arrivato) el.textContent = "Sei arrivato.";
+  if (soppressa(treno.fermate[idxD]))
+    el.textContent = `⚠ La fermata di ${titolo(discesa)} è soppressa per questo treno: scegli un'altra fermata per scendere.`;
+  else if (treno.arrivato) el.textContent = "Sei arrivato.";
   else if (mancanti < 0) el.textContent = `La fermata di ${titolo(discesa)} è già passata.`;
   else if (mancanti === 0) el.textContent = `Prossima fermata: ${titolo(discesa)}. Preparati a scendere!`;
   else
@@ -498,7 +492,7 @@ function renderViaggio() {
 
   if (mancantiPrecedente && el.textContent !== mancantiPrecedente) anima(el, "pop");
   mancantiPrecedente = el.textContent;
-  if (!viaggio) return;
+  if (!viaggio || soppressa(treno.fermate[idxD])) return;
   if (mancanti === 1 && !avvisoDueFatto) {
     avvisoDueFatto = true;
     toast(`Tra due fermate scendi a ${titolo(discesa)}. Inizia a prepararti.`);
@@ -511,6 +505,20 @@ function renderViaggio() {
     navigator.vibrate?.([400, 150, 400, 150, 600]);
   }
 }
+
+async function richiediWakeLock() {
+  try {
+    wakeLock = await navigator.wakeLock?.request("screen");
+    wakeLock?.addEventListener?.("release", () => { wakeLock = null; });
+  } catch {}
+}
+// Il wake lock si perde quando si cambia app: al ritorno, in modalità
+// viaggio, lo richiediamo e aggiorniamo subito i dati.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !viaggio) return;
+  richiediWakeLock();
+  aggiorna();
+});
 
 // Eventi
 $("form-treno").addEventListener("submit", (e) => {
@@ -540,13 +548,14 @@ $("btn-viaggio").addEventListener("click", async () => {
     avvisoDueFatto = false;
     overlayFatto = false;
     gpsAvvisoVicinoFatto = false;
-    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    await richiediWakeLock();
     toast("Modalità viaggio attiva: ti avviso prima della tua fermata. Tieni l'app aperta.");
     renderViaggio();
     // La posizione GPS rafforza l'avviso di discesa; se il permesso manca,
     // restano comunque gli avvisi basati sui dati Viaggiatreno.
     chiediPosizione()
-      .then(async () => {
+      .then(async (pos) => {
+        posizione = pos;
         await caricaCoordinateFermate();
         avviaWatchPosizione();
         aggiornaGpsInfo();
@@ -565,19 +574,9 @@ $("overlay-ok").addEventListener("click", () => ($("overlay-scendi").hidden = tr
 let stazioniCache = [];
 let stazioneCorrente = null; // {codice, nome} dell'ultimo tabellone caricato
 
-// Stazione abituale del tabellone: una sola, salvata sul telefono.
-// Nessuna preimpostata: i nuovi utenti partono vuoti e la scelgono loro;
-// se c'è, all'apertura le sue partenze si caricano da sole.
-function stazioneAbituale() {
-  try {
-    const v = JSON.parse(localStorage.getItem("stazioneAbituale"));
-    if (v && v.codice && v.nome) return v;
-  } catch {}
-  return null;
-}
 function renderStazioneAbituale() {
   const box = $("stazione-abituale");
-  box.innerHTML = "";
+  box.replaceChildren();
   const abituale = stazioneAbituale();
   const corrente = stazioneCorrente;
   const stessa = abituale && corrente && abituale.codice === corrente.codice;
@@ -589,7 +588,7 @@ function renderStazioneAbituale() {
     rimuovi.className = "rimuovi";
     rimuovi.textContent = "Rimuovi";
     rimuovi.onclick = () => {
-      localStorage.removeItem("stazioneAbituale");
+      rimuoviStazioneAbituale();
       renderStazioneAbituale();
       toast("Stazione abituale rimossa.");
     };
@@ -600,7 +599,7 @@ function renderStazioneAbituale() {
       ? `★ Salva ${titolo(corrente.nome)} come abituale (sostituisce ${titolo(abituale.nome)})`
       : `★ Salva ${titolo(corrente.nome)} come stazione abituale`;
     salva.onclick = () => {
-      localStorage.setItem("stazioneAbituale", JSON.stringify(corrente));
+      salvaStazioneAbituale(corrente);
       renderStazioneAbituale();
       toast(`Stazione abituale salvata: ${titolo(corrente.nome)}. Le sue partenze si caricheranno da sole all'apertura.`);
     };
@@ -618,9 +617,13 @@ $("stazione").addEventListener("input", async (e) => {
   try {
     const { stazioni } = await api({ action: "stazione", nome });
     stazioniCache = stazioni;
-    $("stazioni-list").innerHTML = stazioni
-      .map((s) => `<option value="${titolo(s.nome)}">`)
-      .join("");
+    $("stazioni-list").replaceChildren(
+      ...stazioni.map((s) => {
+        const o = document.createElement("option");
+        o.value = titolo(s.nome);
+        return o;
+      })
+    );
   } catch {}
 });
 async function caricaPartenze(st) {
@@ -628,18 +631,30 @@ async function caricaPartenze(st) {
   stazioneCorrente = { codice: st.codice, nome: st.nome };
   renderStazioneAbituale();
   const box = $("partenze");
+  box.replaceChildren();
   if (!partenze.length) {
-    box.innerHTML = "<p class='muted'>Nessuna partenza nelle prossime ore.</p>";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Nessuna partenza nelle prossime ore.";
+    box.append(p);
     return;
   }
-  box.innerHTML = "";
   partenze.slice(0, 20).forEach((p, i) => {
     const b = document.createElement("button");
     b.className = "partenza";
     b.style.setProperty("--i", Math.min(i, 14));
     const rit = p.ritardo > 0 ? ` · +${p.ritardo} min` : "";
     const bin = p.binarioEffettivoPartenzaDescrizione || p.binarioProgrammatoPartenzaDescrizione || "–";
-    b.innerHTML = `<span><strong>${p.compOrarioPartenza || ""}</strong> ${(p.compNumeroTreno || "").trim()} → ${titolo(p.destinazione)}${rit}</span><span class="bin">${bin}</span>`;
+    const info = document.createElement("span");
+    const ora = document.createElement("strong");
+    ora.textContent = p.compOrarioPartenza || "";
+    info.append(ora, document.createTextNode(
+      ` ${(p.compNumeroTreno || "").trim()} → ${titolo(p.destinazione)}${rit}`
+    ));
+    const binEl = document.createElement("span");
+    binEl.className = "bin";
+    binEl.textContent = bin;
+    b.append(info, binEl);
     b.onclick = () => {
       cercaTreno(String(p.numeroTreno));
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -672,7 +687,7 @@ $("btn-vicina").addEventListener("click", async () => {
   const btn = $("btn-vicina");
   setLoading(btn, true);
   try {
-    await chiediPosizione();
+    posizione = await chiediPosizione();
     const vicina = await stazionePiuVicina();
     if (!vicina) return infoPosizione($("vicina-info"), "Nessuna stazione trovata vicino a te.");
     const nome = titolo(vicina.stazione.n);

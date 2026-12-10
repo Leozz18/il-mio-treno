@@ -354,3 +354,10 @@ button.loading::after {
   }
   html { scroll-behavior: auto !important; }
 }
+
+/* Scelta tra più corse con lo stesso numero */
+#scelta-corsa { display: grid; gap: 8px; margin-top: 12px; }
+#scelta-corsa[hidden] { display: none; }
+.scelta-corsa-btn { text-align: left; font-weight: 600; }
+/* Fermata soppressa */
+.fermate li.soppressa { color: var(--bad); text-decoration: line-through; }

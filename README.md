@@ -46,8 +46,9 @@ sempre cambiare fino alla partenza: il sito te lo ricorda.
 
 ## Per i curiosi
 
-HTML/CSS/JS vanilla, nessun build step, una piccola funzione serverless che
-fa da proxy a Viaggiatreno e PWA installabile sulla home. Il service worker
-mette in cache solo la shell dell'app, mai i dati dei treni.
+HTML/CSS/JS vanilla a moduli, nessun build step, una piccola funzione
+serverless che fa da proxy a Viaggiatreno e PWA installabile sulla home.
+La logica (fermate, distanze, date) sta in `js/logica.js` con test in
+`tests/`: si lanciano con `npm test`, senza installare niente.
 
 Feedback, bug e idee sono benvenuti: apri una issue qui su GitHub.
