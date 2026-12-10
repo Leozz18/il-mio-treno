@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "node dev-server.mjs",
-    "test": "node --test tests/logica.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   },
   "type": "module"
 }

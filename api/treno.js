@@ -22,11 +22,12 @@ const UA =
 
 const cache = new Map(); // url -> {at, status, body, type}
 const CACHE_MS = 20_000;
+const CACHE_LIVE_MS = 10_000; // andamento/cerca: dati che cambiano in stazione
 
-async function vt(path) {
+async function vt(path, cacheMs = CACHE_MS) {
   const url = `${BASE}/${path}`;
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit;
+  if (hit && Date.now() - hit.at < cacheMs) return hit;
   const res = await fetch(url, {
     headers: { "User-Agent": UA, Accept: "application/json,text/plain,*/*" },
     signal: AbortSignal.timeout(12_000),
@@ -37,15 +38,17 @@ async function vt(path) {
   return entry;
 }
 
-function send(res, status, obj, sMaxAge = 20) {
+function send(res, status, obj, sMaxAge = 20, staleWhileRevalidate = sMaxAge * 2) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   // Cache CDN solo sulle risposte buone: un errore transitorio di
-  // Viaggiatreno non deve restare in cache.
+  // Viaggiatreno non deve restare in cache. Per i dati live niente
+  // stale-while-revalidate: con refresh ogni 30s e s-maxage 20 la CDN
+  // serviva la copia vecchia a ogni giro, e il binario sembrava fermo.
   res.setHeader(
     "Cache-Control",
     status === 200
-      ? `public, s-maxage=${sMaxAge}, stale-while-revalidate=${sMaxAge * 2}`
+      ? `public, s-maxage=${sMaxAge}, stale-while-revalidate=${staleWhileRevalidate}`
       : "no-store"
   );
   res.end(JSON.stringify(obj));
@@ -135,7 +138,7 @@ export default async function handler(req, res) {
 
     if (action === "cerca") {
       if (!isNumero(q.numero)) return send(res, 400, { error: "Numero treno non valido." });
-      const r = await vt(`cercaNumeroTrenoTrenoAutocomplete/${q.numero}`);
+      const r = await vt(`cercaNumeroTrenoTrenoAutocomplete/${q.numero}`, CACHE_LIVE_MS);
       // Formato: "3665 - CONEGLIANO - 09/12/26|3665-S02706-1796770800000" (una riga per corsa)
       const corse = r.body
         .split("\n")
@@ -152,13 +155,13 @@ export default async function handler(req, res) {
           };
         })
         .filter((c) => isNumero(c.numero) && isCodice(c.codOrigine) && isTimestamp(c.timestamp));
-      return send(res, 200, { corse });
+      return send(res, 200, { corse }, 10, 0);
     }
 
     if (action === "andamento") {
       if (!isNumero(q.numero) || !isCodice(q.codOrigine) || !isTimestamp(q.timestamp))
         return send(res, 400, { error: "Parametri treno non validi." });
-      const r = await vt(`andamentoTreno/${q.codOrigine}/${q.numero}/${q.timestamp}`);
+      const r = await vt(`andamentoTreno/${q.codOrigine}/${q.numero}/${q.timestamp}`, CACHE_LIVE_MS);
       let data;
       try {
         data = JSON.parse(r.body);
@@ -167,7 +170,7 @@ export default async function handler(req, res) {
       }
       if (!data || !Array.isArray(data.fermate) || data.fermate.length === 0)
         return send(res, 404, { error: "Nessun dato di circolazione per questo treno." });
-      return send(res, 200, { treno: data });
+      return send(res, 200, { treno: data }, 10, 0);
     }
 
     if (action === "stazione") {
@@ -200,7 +203,7 @@ export default async function handler(req, res) {
         return send(res, 502, { error: "Tabellone partenze non disponibile ora." });
       }
       if (!Array.isArray(data)) return send(res, 502, { error: "Tabellone partenze non disponibile ora." });
-      return send(res, 200, { partenze: data });
+      return send(res, 200, { partenze: data }, 10, 0);
     }
 
     if (action === "coordinate") {

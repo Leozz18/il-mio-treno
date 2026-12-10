@@ -18,6 +18,9 @@ const fmtOra = (ms) =>
 let treno = null; // dati andamentoTreno
 let corsa = null; // {numero, codOrigine, timestamp}
 let timer = null;
+let aggiornamentoInCorso = false;
+let aggiornamentoPendente = null; // preferenze della nuova corsa da caricare appena possibile
+let sequenzaAggiornamento = 0;
 let binarioPrecedente = null;
 let viaggio = false;
 let avvisoDueFatto = false;
@@ -297,9 +300,12 @@ async function avviaCorsa(c, preferenze) {
   avvisoDueFatto = false;
   overlayFatto = false;
   gpsAvvisoVicinoFatto = false;
-  await aggiorna(preferenze);
+  // Il timer parte subito, prima della prima richiesta: se quella si
+  // appende sulla rete mobile, l'aggiornamento automatico deve comunque
+  // esserci (prima veniva creato solo dopo, e poteva non partire mai).
   clearInterval(timer);
   timer = setInterval(() => aggiorna(), 30_000);
+  await aggiorna(preferenze ?? {});
 }
 
 async function cercaTreno(numero, preferenze) {
@@ -326,20 +332,41 @@ async function cercaTreno(numero, preferenze) {
 }
 
 async function aggiorna(preferenze) {
+  // Una richiesta alla volta: timer, pulsante "aggiorna ora" e ritorno in
+  // primo piano non devono accavallarsi, e una risposta vecchia arrivata
+  // in ritardo non deve sovrascrivere dati più nuovi.
   if (!corsa) return;
+  if (aggiornamentoInCorso) {
+    // Cambio corsa mentre la richiesta precedente è ancora in volo: la
+    // nuova corsa va caricata appena quella finisce, non tra 30 secondi.
+    if (preferenze) aggiornamentoPendente = { preferenze };
+    return;
+  }
+  aggiornamentoInCorso = true;
+  const sequenza = ++sequenzaAggiornamento;
+  const corsaCorrente = corsa;
   try {
     const { treno: t } = await api({
       action: "andamento",
-      numero: corsa.numero,
-      codOrigine: corsa.codOrigine,
-      timestamp: corsa.timestamp,
+      numero: corsaCorrente.numero,
+      codOrigine: corsaCorrente.codOrigine,
+      timestamp: corsaCorrente.timestamp,
     });
+    if (sequenza !== sequenzaAggiornamento || corsa !== corsaCorrente) return;
     treno = t;
     render(preferenze);
     errore("");
     if (viaggio || posizione) caricaCoordinateFermate().then(aggiornaGpsInfo);
   } catch (e) {
-    errore(e.message + " Riprovo automaticamente tra 30 secondi.");
+    if (corsa === corsaCorrente)
+      errore(e.message + " Riprovo automaticamente tra 30 secondi.");
+  } finally {
+    aggiornamentoInCorso = false;
+    if (aggiornamentoPendente) {
+      const { preferenze: pendenti } = aggiornamentoPendente;
+      aggiornamentoPendente = null;
+      aggiorna(pendenti);
+    }
   }
 }
 
@@ -513,13 +540,19 @@ async function richiediWakeLock() {
     wakeLock?.addEventListener?.("release", () => { wakeLock = null; });
   } catch {}
 }
-// Il wake lock si perde quando si cambia app: al ritorno, in modalità
-// viaggio, lo richiediamo e aggiorniamo subito i dati.
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || !viaggio) return;
-  richiediWakeLock();
+// In secondo piano il browser rallenta o sospende i timer, e il wake lock
+// si perde quando si cambia app. Al ritorno in primo piano aggiorniamo
+// subito i dati della corsa aperta (anche fuori dalla modalità viaggio:
+// in stazione si guarda il binario senza viaggio attivo) e, se serve,
+// richiediamo il wake lock.
+function alRitornoInPrimoPiano() {
+  if (document.visibilityState !== "visible") return;
+  if (viaggio) richiediWakeLock();
   aggiorna();
-});
+}
+document.addEventListener("visibilitychange", alRitornoInPrimoPiano);
+window.addEventListener("pageshow", alRitornoInPrimoPiano);
+window.addEventListener("focus", alRitornoInPrimoPiano);
 
 // Eventi
 $("form-treno").addEventListener("submit", (e) => {
