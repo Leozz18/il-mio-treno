@@ -1,6 +1,6 @@
 // Interfaccia del sito. Logica pura in js/logica.js, rete in js/api.js,
 // posizione GPS in js/gps.js: qui resta lo stato e il rendering.
-import { titolo, fermataPartita, fermataSoppressa, statoBinario, indiceProssima as calcolaProssima } from "./js/logica.js";
+import { titolo, fermataPartita, fermataSoppressa, statoBinario, indiceProssima as calcolaProssima, avanzamentoContinuo } from "./js/logica.js";
 import { api } from "./js/api.js";
 import {
   distanzaMetri, fmtDistanza, chiediPosizione,
@@ -34,6 +34,11 @@ let posizione = null; // {lat, lon, precisione, at}
 let coordinateFermate = {}; // codice stazione -> {lat, lon}
 let gpsAvvisoVicinoFatto = false;
 let gpsUltimoAggiornamento = 0;
+// Avanzamento continuo sulla linea delle fermate (posizione in unità fermata)
+let posizioneMostrata = null;
+let chiaveAvanzamento = "";
+let rafAvanzamento = null;
+let ultimoFrameAvanzamento = 0;
 
 // Riavvia un'animazione CSS su un elemento
 function anima(el, classe) {
@@ -260,6 +265,7 @@ function aggiornaGpsInfo() {
 function avviaWatchPosizione() {
   avviaWatch((pos) => {
     posizione = pos;
+    aggiornaAvanzamento();
     if (Date.now() - gpsUltimoAggiornamento < 4000) return;
     gpsUltimoAggiornamento = Date.now();
     aggiornaGpsInfo();
@@ -300,6 +306,8 @@ async function avviaCorsa(c, preferenze) {
   avvisoDueFatto = false;
   overlayFatto = false;
   gpsAvvisoVicinoFatto = false;
+  posizioneMostrata = null;
+  chiaveAvanzamento = "";
   // Il timer parte subito, prima della prima richiesta: se quella si
   // appende sulla rete mobile, l'aggiornamento automatico deve comunque
   // esserci (prima veniva creato solo dopo, e poteva non partire mai).
@@ -501,7 +509,82 @@ function renderFermate() {
       return li;
     })
   );
+  const punto = document.createElement("div");
+  punto.className = "treno-punto";
+  punto.id = "treno-punto";
+  punto.hidden = true;
+  lista.append(punto);
   fermateDaAnimare = false;
+  aggiornaAvanzamento();
+  avviaLoopAvanzamento();
+}
+
+// Avanzamento continuo: la linea si colora e il punto si muove anche
+// tra una fermata e l'altra, interpolando nel tempo (e col GPS in
+// modalità viaggio). Vedi avanzamentoContinuo in js/logica.js.
+function aggiornaAvanzamento() {
+  if (!treno) return;
+  const lista = $("fermate");
+  const righe = lista.querySelectorAll("li");
+  if (!righe.length) return;
+  const gps = posizione
+    ? { posizione, coordinate: coordinateFermate }
+    : null;
+  const { posizione: target, stato } = avanzamentoContinuo(
+    treno.fermate, treno, Date.now(), gps
+  );
+  // Smoothing: l'indicatore insegue la stima senza saltare e senza
+  // tornare indietro in modo evidente; si riallinea di colpo solo a
+  // nuova corsa o correzione grossa dei dati.
+  const chiave = `${corsa?.numero}-${corsa?.timestamp}`;
+  if (
+    posizioneMostrata === null ||
+    chiave !== chiaveAvanzamento ||
+    Math.abs(target - posizioneMostrata) > 1.5
+  ) {
+    posizioneMostrata = target;
+  } else if (target > posizioneMostrata) {
+    posizioneMostrata += (target - posizioneMostrata) * 0.35;
+    if (target - posizioneMostrata < 0.002) posizioneMostrata = target;
+  }
+  chiaveAvanzamento = chiave;
+  const p = posizioneMostrata;
+  righe.forEach((li, i) => {
+    // Il tratto disegnato nella riga i va dal pallino precedente a
+    // quello successivo; prima e ultima riga ne disegnano metà.
+    const inizio = i === 0 ? 0.5 : 0;
+    const fine = i === righe.length - 1 ? 0.5 : 1;
+    const fill = Math.min(1, Math.max(0, (p - (i - 0.5 + inizio)) / (fine - inizio)));
+    li.style.setProperty("--fill", `${(fill * 100).toFixed(1)}%`);
+  });
+  const punto = $("treno-punto");
+  if (punto) {
+    const visibile = stato === "in-viaggio" || stato === "in-stazione";
+    punto.hidden = !visibile;
+    if (visibile) {
+      const i = Math.min(Math.floor(p), righe.length - 1);
+      const j = Math.min(i + 1, righe.length - 1);
+      const centro = (r) => r.offsetTop + r.offsetHeight / 2;
+      const top = centro(righe[i]) + (centro(righe[j]) - centro(righe[i])) * (p - i);
+      punto.style.top = `${top}px`;
+    }
+  }
+}
+function avviaLoopAvanzamento() {
+  if (rafAvanzamento !== null) return;
+  const passo = (t) => {
+    rafAvanzamento = null;
+    if (!treno || $("dettaglio").hidden || document.visibilityState !== "visible") return;
+    // Fluido ma leggero: ~8 aggiornamenti al secondo; con
+    // prefers-reduced-motion aggiornamento discreto ogni 5 secondi.
+    const ridotto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (t - ultimoFrameAvanzamento >= (ridotto ? 5000 : 120)) {
+      ultimoFrameAvanzamento = t;
+      aggiornaAvanzamento();
+    }
+    if (!treno.arrivato) rafAvanzamento = requestAnimationFrame(passo);
+  };
+  rafAvanzamento = requestAnimationFrame(passo);
 }
 
 function renderViaggio() {
@@ -549,6 +632,7 @@ function alRitornoInPrimoPiano() {
   if (document.visibilityState !== "visible") return;
   if (viaggio) richiediWakeLock();
   aggiorna();
+  avviaLoopAvanzamento();
 }
 document.addEventListener("visibilitychange", alRitornoInPrimoPiano);
 window.addEventListener("pageshow", alRitornoInPrimoPiano);

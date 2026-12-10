@@ -295,8 +295,17 @@ button.loading::after {
 .mancanti.pop { animation: entra-riga 0.35s ease both; }
 
 
-/* Fermate: linea verticale che si colora fin dove è arrivato il treno
-   (sostituisce la barra di progresso), pallini di stato */
+/* Fermate: linea verticale con avanzamento continuo (sostituisce la
+   barra di progresso). Ogni tratto si colora in proporzione a dove è
+   il treno tra una fermata e l'altra: --fill (0-100%) è impostato da
+   app.js a ogni aggiornamento dell'interpolazione, e un punto mobile
+   (.treno-punto) segna la posizione stimata sulla linea. */
+@property --fill {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.fermate { position: relative; }
 .fermate li { transition: color 0.4s ease, background-color 0.4s ease; }
 .fermate li > span:first-child { flex: 1; }
 .fermate li::after {
@@ -304,14 +313,23 @@ button.loading::after {
   position: absolute;
   left: 9px; top: 0; bottom: 0;
   width: 2px;
-  background: var(--line);
-  transition: background-color 0.6s ease;
+  background: linear-gradient(to bottom, var(--text) 0 var(--fill, 0%), var(--line) var(--fill, 0%) 100%);
+  transition: --fill 0.35s linear;
 }
 .fermate li:first-child::after { top: 50%; }
 .fermate li:last-child::after { bottom: 50%; }
-.fermate li.passata::after { background: var(--text); }
-.fermate li.prossima::after {
-  background: linear-gradient(to bottom, var(--text) 0 50%, var(--line) 50% 100%);
+.fermate .treno-punto {
+  position: absolute;
+  left: 10px;
+  width: 13px; height: 13px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 3px solid var(--card);
+  box-shadow: 0 0 0 2px var(--text);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: none;
+  transition: top 0.35s linear;
 }
 .fermate li::before {
   content: "";

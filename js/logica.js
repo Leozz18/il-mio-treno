@@ -120,3 +120,141 @@ export function dataViaggiatreno(now = new Date()) {
   const gmt = offset === "GMT" ? "GMT+0000" : offset;
   return `${giorni[dow]} ${mesi[+parti.month - 1]} ${parti.day} ${parti.year} ${parti.hour}:${parti.minute}:${parti.second} ${gmt}`;
 }
+
+// ---------- Avanzamento continuo tra una fermata e l'altra ----------
+// La linea delle fermate non deve colorarsi solo a scatti, fermata dopo
+// fermata: tra la fermata lasciata e la prossima la posizione viene
+// interpolata nel tempo (partenza reale, arrivo previsto/programmato,
+// ritardo noto) e, se c'è un GPS affidabile, raffinata con la posizione
+// reale proiettata sul tratto. Il risultato è una posizione in "unità
+// fermata": 2.5 = a metà strada tra la fermata 2 e la 3.
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+// Arrivo previsto di una fermata: "effettiva" di Viaggiatreno se c'è,
+// altrimenti orario programmato spostato del ritardo noto.
+function arrivoPrevisto(f, ritardoMs) {
+  if (f?.effettiva) return f.effettiva;
+  if (f?.arrivo_teorico) return f.arrivo_teorico + ritardoMs;
+  if (f?.partenza_teorica) return f.partenza_teorica + ritardoMs;
+  return null;
+}
+function partenzaPrevista(f, ritardoMs) {
+  if (f?.partenzaReale) return f.partenzaReale;
+  if (f?.partenza_teorica) return f.partenza_teorica + ritardoMs;
+  return arrivoPrevisto(f, ritardoMs);
+}
+
+// Proiezione di una posizione GPS sul segmento tra due stazioni:
+// frazione 0..1 lungo il tratto, o null se il punto è troppo lontano
+// dalla linea (utente non sul treno, GPS sballato, coordinate assenti).
+export function frazioneGpsSulTratto(posizione, a, b, { maxDistanzaMetri = 2000 } = {}) {
+  if (!posizione || !a || !b) return null;
+  // Coordinate locali in metri attorno ad a (approssimazione piatta,
+  // più che sufficiente per tratti tra stazioni vicine).
+  const rad = Math.PI / 180;
+  const kx = 111320 * Math.cos(a.lat * rad);
+  const ky = 110540;
+  const bx = (b.lon - a.lon) * kx;
+  const by = (b.lat - a.lat) * ky;
+  const px = (posizione.lon - a.lon) * kx;
+  const py = (posizione.lat - a.lat) * ky;
+  const len2 = bx * bx + by * by;
+  if (!len2) return null;
+  const t = (px * bx + py * by) / len2;
+  if (t < -0.05 || t > 1.05) return null;
+  const distLinea = Math.hypot(px - t * bx, py - t * by);
+  if (distLinea > maxDistanzaMetri) return null;
+  return clamp01(t);
+}
+
+// Posizione continua del treno.
+// meta: l'oggetto andamentoTreno (arrivato, nonPartito, ritardo,
+// fermateSoppresse, stazioneUltimoRilevamento, inStazione).
+// gps (facoltativo): { posizione:{lat,lon,precisione,at},
+//                       coordinate:{ codiceStazione:{lat,lon} } }
+export function avanzamentoContinuo(fermate, meta = {}, now = Date.now(), gps = null) {
+  if (!Array.isArray(fermate) || !fermate.length)
+    return { posizione: 0, prossima: 0, da: 0, frazione: 0, stato: "non-partito", fonte: "tempo" };
+  const ultima = fermate.length - 1;
+  const prossima = indiceProssima(fermate, meta);
+  const ritardoMs = Math.max(0, meta.ritardo || 0) * 60_000;
+
+  if (meta.arrivato || (prossima === ultima && fermate[ultima].arrivoReale))
+    return { posizione: ultima, prossima: ultima, da: ultima, frazione: 1, stato: "arrivato", fonte: "tempo" };
+
+  const fProssima = fermate[prossima];
+  // Treno fermo nella stazione della prossima fermata: indicatore sul pallino.
+  if (fProssima.arrivoReale && !fProssima.partenzaReale)
+    return { posizione: prossima, prossima, da: prossima, frazione: 0, stato: "in-stazione", fonte: "tempo" };
+
+  // Ancora di partenza del tratto: ultima fermata lasciata davvero.
+  let da = -1;
+  for (let i = prossima - 1; i >= 0; i--) {
+    if (fermate[i].partenzaReale) { da = i; break; }
+  }
+  if (da < 0) {
+    // Nessuna partenza rilevata: se il treno non è partito, resta all'origine.
+    if (meta.nonPartito || prossima === 0)
+      return { posizione: 0, prossima, da: 0, frazione: 0, stato: "non-partito", fonte: "tempo" };
+    // Rilevamenti mancanti ma treno in viaggio: ancora teorica alla
+    // fermata precedente, orari spostati del ritardo.
+    da = Math.max(0, prossima - 1);
+  }
+
+  // Punti temporali del tratto, fermate soppresse e senza rilevamento
+  // incluse: il treno ci passa comunque, l'indicatore le attraversa
+  // all'orario previsto invece di saltarle in un colpo solo.
+  const punti = [{ i: da, t: partenzaPrevista(fermate[da], ritardoMs) }];
+  for (let i = da + 1; i <= prossima; i++) {
+    const t = arrivoPrevisto(fermate[i], ritardoMs);
+    if (t) punti.push({ i, t });
+  }
+  if (punti.length < 2 || !punti[0].t)
+    return { posizione: da, prossima, da, frazione: 0, stato: "in-viaggio", fonte: "tempo" };
+  // Orari non monotoni (dati sporchi): rendili crescenti.
+  for (let k = 1; k < punti.length; k++)
+    punti[k].t = Math.max(punti[k].t, punti[k - 1].t + 30_000);
+
+  // Interpolazione temporale a tratti.
+  let posizione;
+  if (now <= punti[0].t) posizione = da;
+  else if (now >= punti.at(-1).t) posizione = prossima; // tetto applicato sotto
+  else {
+    let k = 0;
+    while (k < punti.length - 2 && now > punti[k + 1].t) k++;
+    const a = punti[k];
+    const b = punti[k + 1];
+    posizione = a.i + (b.i - a.i) * clamp01((now - a.t) / (b.t - a.t));
+  }
+  // Mai sul pallino della prossima prima dell'arrivo rilevato: se l'orario
+  // previsto è passato ma Viaggiatreno non ha ancora visto il treno,
+  // l'indicatore si ferma appena prima della fermata.
+  posizione = Math.min(posizione, prossima - 0.02);
+  posizione = Math.max(posizione, da);
+  let fonte = "tempo";
+
+  // Raffinamento GPS: solo posizione fresca e precisa, proiettata sul
+  // tratto ancora->prossima, e solo se non contraddice troppo il tempo
+  // (altrimenti probabilmente l'utente non è su quel treno).
+  const pos = gps?.posizione;
+  const coord = gps?.coordinate || {};
+  if (
+    pos && now - (pos.at || 0) < 30_000 &&
+    (pos.precisione == null || pos.precisione <= 150) &&
+    coord[fermate[da].id] && coord[fProssima.id]
+  ) {
+    const tGps = frazioneGpsSulTratto(pos, coord[fermate[da].id], coord[fProssima.id]);
+    if (tGps !== null) {
+      const posGps = da + (prossima - da) * tGps;
+      if (Math.abs(posGps - posizione) <= 0.6) {
+        posizione = Math.min(posizione * 0.35 + posGps * 0.65, prossima - 0.02);
+        posizione = Math.max(posizione, da);
+        fonte = "gps+tempo";
+      }
+    }
+  }
+
+  const frazione = prossima > da ? clamp01((posizione - da) / (prossima - da)) : 0;
+  return { posizione, prossima, da, frazione, stato: "in-viaggio", fonte };
+}
