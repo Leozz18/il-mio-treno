@@ -102,8 +102,29 @@
 
 <div id="toast" hidden></div>
 
+<div id="privacy" hidden role="dialog" aria-modal="true" aria-labelledby="privacy-titolo">
+  <div class="privacy-inner">
+    <h2 id="privacy-titolo">Privacy</h2>
+    <p><strong>Il mio treno</strong> è un progetto personale e gratuito di Leonardo
+      (<a href="https://github.com/Leozz18" target="_blank" rel="noopener noreferrer">Leozz18</a> su GitHub).
+      Non ci sono account, form, pubblicità o cookie di profilazione.</p>
+    <ul>
+      <li><strong>Statistiche visite:</strong> uso Vercel Analytics, che conta le visite in forma anonima e aggregata, senza cookie di profilazione.</li>
+      <li><strong>Salvataggi sul dispositivo:</strong> treni abituali e stazione abituale restano nel browser del tuo telefono (localStorage) e non vengono inviati da nessuna parte. Puoi cancellarli svuotando i dati del sito dalle impostazioni del browser.</li>
+      <li><strong>Posizione:</strong> il GPS viene usato solo sul tuo dispositivo, solo quando tocchi i pulsanti dedicati, per capire in che stazione sei e quanto manca alla tua fermata. La posizione non viene mai inviata o salvata su server.</li>
+      <li><strong>Dati dei treni:</strong> orari, binari e ritardi arrivano da Viaggiatreno tramite un piccolo proxy; nelle richieste non ci sono dati personali.</li>
+    </ul>
+    <p>Per domande o richieste sui dati, apri una
+      <a href="https://github.com/Leozz18/il-mio-treno/issues" target="_blank" rel="noopener noreferrer">issue su GitHub</a>.</p>
+    <p class="muted small">Ultimo aggiornamento: 10 dicembre 2026.</p>
+    <button id="privacy-chiudi" class="primary">Chiudi</button>
+  </div>
+</div>
+
 <footer id="footer">
   <span>Made by <a href="https://github.com/Leozz18" target="_blank" rel="noopener noreferrer">Leozz18</a></span>
+  <span class="footer-sep" aria-hidden="true">·</span>
+  <button id="btn-privacy" type="button">Privacy</button>
 </footer>
 
 <script src="app.js"></script>

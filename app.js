@@ -703,4 +703,9 @@ if (abitualeIniziale) {
     )
   );
 }
+// Nota privacy nel footer
+$("btn-privacy").addEventListener("click", () => { $("privacy").hidden = false; });
+$("privacy-chiudi").addEventListener("click", () => { $("privacy").hidden = true; });
+$("privacy").addEventListener("click", (e) => { if (e.target === $("privacy")) $("privacy").hidden = true; });
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
